@@ -797,6 +797,7 @@ async function unreadNotificationsCount() {
   const [
     tripResult,
     postResult,
+    announcementResult,
     chatResult,
     tripUpdateResult,
     microSignupResult
@@ -807,6 +808,11 @@ async function unreadNotificationsCount() {
       .is('read_at', null),
 
     sb.from('post_comment_notifications')
+      .select('id', {count:'exact', head:true})
+      .eq('recipient_id', me.id)
+      .is('read_at', null),
+
+    sb.from('community_announcement_notifications')
       .select('id', {count:'exact', head:true})
       .eq('recipient_id', me.id)
       .is('read_at', null),
@@ -829,12 +835,14 @@ async function unreadNotificationsCount() {
 
   if (tripResult.error) throw tripResult.error;
   if (postResult.error) throw postResult.error;
+  if (announcementResult.error) throw announcementResult.error;
   if (chatResult.error) throw chatResult.error;
   if (tripUpdateResult.error) throw tripUpdateResult.error;
   if (microSignupResult.error) throw microSignupResult.error;
 
   return (tripResult.count || 0) +
     (postResult.count || 0) +
+    (announcementResult.count || 0) +
     (chatResult.count || 0) +
     (tripUpdateResult.count || 0) +
     (microSignupResult.count || 0);
@@ -2481,6 +2489,7 @@ async function notifications() {
   const [
     {data: tripItems, error: tripError},
     {data: postItems, error: postError},
+    {data: announcementItems, error: announcementError},
     {data: chatItems, error: chatError},
     {data: tripUpdateItems, error: tripUpdateError},
     {data: microSignupItems, error: microSignupError}
@@ -2493,6 +2502,12 @@ async function notifications() {
 
     sb.from('post_comment_notifications')
       .select('id,post_id,comment_id,created_at,read_at')
+      .eq('recipient_id', me.id)
+      .is('read_at', null)
+      .order('created_at', {ascending: false}),
+
+    sb.from('community_announcement_notifications')
+      .select('id,post_id,created_at,read_at')
       .eq('recipient_id', me.id)
       .is('read_at', null)
       .order('created_at', {ascending: false}),
@@ -2518,17 +2533,19 @@ async function notifications() {
 
   if (tripError) throw tripError;
   if (postError) throw postError;
+  if (announcementError) throw announcementError;
   if (chatError) throw chatError;
   if (tripUpdateError) throw tripUpdateError;
   if (microSignupError) throw microSignupError;
 
   const trips = tripItems || [];
   const posts = postItems || [];
+  const announcements = announcementItems || [];
   const chats = chatItems || [];
   const tripUpdates = tripUpdateItems || [];
   const microSignups = microSignupItems || [];
 
-  if (trips.length === 0 && posts.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0) {
+  if (trips.length === 0 && posts.length === 0 && announcements.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0) {
     return section(
       'BASECAMP',
       'Meldingen',
@@ -2650,6 +2667,48 @@ async function notifications() {
                 onclick="openPostNotification('${n.id}','${n.post_id}')">
                 Bekijk bericht →
               </button>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  let announcementHtml = '';
+  if (announcements.length > 0) {
+    const announcementPostIds = [...new Set(announcements.map(n => n.post_id))];
+    const {data: announcementPosts, error: announcementPostsError} = await sb
+      .from('posts')
+      .select('id,user_id,content,image_url,created_at')
+      .in('id', announcementPostIds);
+
+    if (announcementPostsError) throw announcementPostsError;
+
+    const announcementPostMap = Object.fromEntries(
+      (announcementPosts || []).map(post => [post.id, post])
+    );
+    const announcementNames = await profilesFor(
+      (announcementPosts || []).map(post => post.user_id)
+    );
+
+    announcementHtml = `
+      <div class="card">
+        <h3>Community-aankondigingen</h3>
+        <p class="muted">Belangrijke mededelingen van Dagboek van een Avonturier.</p>
+        ${announcements.map(n => {
+          const post = announcementPostMap[n.post_id];
+          if (!post) return '';
+          const preview = cleanNotificationText(post.content);
+          const postText = preview.cleaned || (preview.hasMediaReference || post.image_url ? 'Afbeelding' : 'Community-aankondiging');
+          return `
+            <article style="border-bottom:1px solid var(--line);padding:14px 0">
+              <div class="feedtop">
+                ${profileIdentity(announcementNames[post.user_id], post.user_id)}
+                <span class="badge">Aankondiging</span>
+              </div>
+              <p style="white-space:pre-wrap">${esc(postText)}${preview.cleaned && (preview.hasMediaReference || post.image_url) ? ' · Afbeelding' : ''}</p>
+              <p class="muted">${new Date(post.created_at).toLocaleDateString('nl-BE', {day:'numeric', month:'long', year:'numeric'})}</p>
+              <button class="btn light" onclick="openCommunityAnnouncement('${n.id}')">Bekijk aankondiging →</button>
             </article>
           `;
         }).join('')}
@@ -2785,7 +2844,7 @@ async function notifications() {
     'BASECAMP',
     'Meldingen',
     'Blijf op de hoogte van reisupdates, reisgesprekken, communityreacties en chatberichten.'
-  ) + microSignupHtml + tripUpdateHtml + tripHtml + postHtml + chatHtml;
+  ) + microSignupHtml + tripUpdateHtml + announcementHtml + tripHtml + postHtml + chatHtml;
 }
 
 async function markMicroSignupRead(notificationId) {
@@ -2826,6 +2885,21 @@ async function openTripNotification(notificationId, tripId) {
 
   selectedTripId = tripId;
   await go('tripDiscussion');
+}
+
+async function openCommunityAnnouncement(notificationId) {
+  const {error} = await sb
+    .from('community_announcement_notifications')
+    .update({read_at: new Date().toISOString()})
+    .eq('id', notificationId)
+    .eq('recipient_id', me.id);
+
+  if (error) {
+    alert('Aankondiging openen mislukt: ' + error.message);
+    return;
+  }
+
+  await go('community');
 }
 
 async function openPostNotification(notificationId, postId) {
