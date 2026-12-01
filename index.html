@@ -267,9 +267,8 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
         <input id="pass" type="password" autocomplete="current-password">
       </div>
       <button class="btn" id="loginBtn" type="button">Inloggen</button>
-      <div style="text-align:center;margin-top:13px;display:grid;gap:8px">
+      <div style="text-align:center;margin-top:13px">
         <button id="forgotPasswordBtn" type="button" class="text-link">Wachtwoord vergeten?</button>
-        <button id="resendConfirmationBtn" type="button" class="text-link">Bevestigingsmail opnieuw versturen</button>
       </div>
     </div>
 
@@ -552,31 +551,6 @@ async function signUp() {
     notice(e.message || 'Registreren is niet gelukt.', 'error');
   } finally {
     $('regBtn').disabled = false;
-  }
-}
-
-async function resendConfirmationEmail() {
-  try { requireClient(); } catch (e) { notice(e.message, 'error'); return; }
-  const email = $('email').value.trim().toLowerCase();
-  if (!email) {
-    return notice('Vul eerst je e-mailadres in. Klik daarna opnieuw op “Bevestigingsmail opnieuw versturen”.', 'error');
-  }
-
-  const button = $('resendConfirmationBtn');
-  button.disabled = true;
-  try {
-    const {error} = await sb.auth.resend({
-      type: 'signup',
-      email,
-      options: { emailRedirectTo: location.origin + location.pathname }
-    });
-    if (error) throw error;
-    notice('Als dit e-mailadres nog niet bevestigd is, hebben we een nieuwe bevestigingsmail verstuurd. Controleer ook je spamfolder.', 'success');
-  } catch (e) {
-    const message = e.message || 'onbekende fout';
-    notice('De bevestigingsmail kon niet opnieuw worden verstuurd: ' + message, 'error');
-  } finally {
-    button.disabled = false;
   }
 }
 
@@ -3647,22 +3621,32 @@ async function savePushSubscription(subscription, preferences) {
 
 async function enablePushNotifications() {
   try {
-    // Controleer de echte API op de service-workerregistratie. PushManager is
-    // niet in elke Android/PWA-context als window.PushManager zichtbaar.
-    if (!window.isSecureContext || !('serviceWorker' in navigator)) {
-      throw new Error('Pushmeldingen zijn op deze browsercontext niet beschikbaar. Open BASECAMP via de geïnstalleerde app of Chrome en controleer je verbinding.');
+    // Controleer de daadwerkelijke serviceworker-API; de globale PushManager-check
+    // geeft bij sommige geïnstalleerde Android-PWA's ten onrechte false terug.
+    if (!('serviceWorker' in navigator)) {
+      throw new Error('Deze omgeving ondersteunt geen serviceworkers. Open BASECAMP via de geïnstalleerde Chrome-app of in Chrome.');
     }
-    if (!('Notification' in window)) throw new Error('Meldingen worden niet ondersteund door deze browser.');
-    const permission = await Notification.requestPermission();
-    if (permission !== 'granted') throw new Error('Je hebt geen toestemming gegeven voor meldingen. Pas dit eventueel aan in de Android-instellingen bij Apps → BASECAMP → Meldingen.');
-    const registration = await navigator.serviceWorker.register('./service-worker.js');
-    await navigator.serviceWorker.ready;
-    if (!registration.pushManager || typeof registration.pushManager.subscribe !== 'function') {
-      throw new Error('De pushfunctie is niet beschikbaar in deze app-context. Werk Chrome en BASECAMP bij en probeer opnieuw.');
+    if (!('Notification' in window)) {
+      throw new Error('Meldingen worden niet ondersteund door deze browser.');
     }
-    let subscription = await registration.pushManager.getSubscription();
+
+    const registration = await navigator.serviceWorker.register('./service-worker.js', {scope: './'});
+    const readyRegistration = await navigator.serviceWorker.ready;
+    const activeRegistration = readyRegistration || registration;
+    const pushManager = activeRegistration && activeRegistration.pushManager;
+    if (!pushManager || typeof pushManager.getSubscription !== 'function' || typeof pushManager.subscribe !== 'function') {
+      throw new Error('Android heeft de pushfunctie voor deze BASECAMP-installatie niet beschikbaar gemaakt. Controleer of Chrome up-to-date is en open BASECAMP opnieuw via Chrome.');
+    }
+
+    let permission = Notification.permission;
+    if (permission !== 'granted') permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      throw new Error('Je hebt geen toestemming gegeven voor meldingen. Sta meldingen toe via App-info → Meldingen en probeer opnieuw.');
+    }
+
+    let subscription = await pushManager.getSubscription();
     if (!subscription) {
-      subscription = await registration.pushManager.subscribe({
+      subscription = await pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: base64UrlToUint8Array(VAPID_PUBLIC_KEY)
       });
@@ -3736,10 +3720,11 @@ async function profile() {
   let pushEnabled = false;
   let pushPreferences = {chat:true,community:true,travel:true,announcements:true};
   try {
-    if (window.isSecureContext && 'serviceWorker' in navigator && 'Notification' in window) {
-      const registration = await navigator.serviceWorker.getRegistration();
-      const subscription = registration?.pushManager
-        ? await registration.pushManager.getSubscription()
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration('./');
+      const pushManager = registration && registration.pushManager;
+      const subscription = pushManager && typeof pushManager.getSubscription === 'function'
+        ? await pushManager.getSubscription()
         : null;
       if (subscription) {
         pushEnabled = true;
@@ -5082,7 +5067,6 @@ $('tabReg').onclick = () => authTab(true);
 $('regBtn').onclick = signUp;
 $('loginBtn').onclick = signIn;
 $('forgotPasswordBtn').onclick = requestPasswordReset;
-$('resendConfirmationBtn').onclick = resendConfirmationEmail;
 $('logout').onclick = signOut;
 $('pendingLogout').onclick = signOut;
 
