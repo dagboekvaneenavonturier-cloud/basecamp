@@ -372,6 +372,104 @@ let sb = null;
 let session = null;
 let me = null;
 let page = 'home';
+let deferredInstallPrompt = null;
+
+// Bewaar het native installatieverzoek wanneer de browser dit aanbiedt.
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+});
+
+function isBasecampInstalled() {
+  return window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true ||
+    window.matchMedia?.('(display-mode: fullscreen)').matches;
+}
+
+function basecampDeviceInstructions() {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  if (isIOS) return `<div class="notice" style="line-height:1.65"><b>iPhone of iPad</b><br>1. Open BASECAMP in <b>Safari</b> (niet in de Facebook- of Instagram-browser).<br>2. Tik op het deel-icoon <b>□↑</b> onderaan of bovenaan.<br>3. Kies <b>Zet op beginscherm</b> en tik op <b>Voeg toe</b>.<br>4. Open BASECAMP daarna via het nieuwe icoontje op je beginscherm.</div>`;
+  if (isAndroid) return `<div class="notice" style="line-height:1.65"><b>Android</b><br>1. Open BASECAMP in <b>Google Chrome</b> (niet in de Facebook- of Instagram-browser).<br>2. Tik rechtsboven op de <b>drie puntjes</b>.<br>3. Kies <b>App installeren</b> of <b>Toevoegen aan startscherm</b>.<br>4. Bevestig en open BASECAMP via het nieuwe icoontje.</div>`;
+  return `<div class="notice" style="line-height:1.65"><b>Computer of andere browser</b><br>Open het browsermenu en kies, als die optie beschikbaar is, <b>BASECAMP installeren</b> of <b>Toevoegen aan startscherm</b>. Op een smartphone werkt installeren het prettigst via Safari (iPhone) of Chrome (Android).</div>`;
+}
+
+async function installBasecampApp() {
+  if (isBasecampInstalled()) {
+    alert('BASECAMP staat al als app op dit toestel. Open de app via het BASECAMP-icoontje.');
+    return;
+  }
+  if (deferredInstallPrompt) {
+    try {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      if (choice?.outcome === 'accepted') {
+        alert('Mooi! Volg de bevestiging van je toestel om BASECAMP toe te voegen.');
+      }
+    } catch (error) {
+      console.warn('Installatieprompt kon niet worden geopend:', error);
+      document.getElementById('basecamp-install-instructions')?.scrollIntoView({behavior:'smooth',block:'center'});
+    }
+  } else {
+    document.getElementById('basecamp-install-instructions')?.scrollIntoView({behavior:'smooth',block:'center'});
+  }
+}
+
+async function basecampPushIsEnabled() {
+  try {
+    if (!window.isSecureContext || !('serviceWorker' in navigator)) return false;
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = registration?.pushManager ? await registration.pushManager.getSubscription() : null;
+    return Boolean(subscription);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function basecampSetupCard() {
+  const installed = isBasecampInstalled();
+  const pushEnabled = await basecampPushIsEnabled();
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const iosNeedsInstall = isIOS && !installed;
+  if (installed && pushEnabled) return '';
+  const installTitle = installed ? 'BASECAMP is geïnstalleerd' : 'Zet BASECAMP op je startscherm';
+  const installStatus = installed
+    ? '<span style="color:#426b46;font-weight:700">✓ Geïnstalleerd op dit toestel</span>'
+    : '<span style="color:#8a6a2d;font-weight:700">Nog niet geïnstalleerd</span>';
+  const pushStatus = pushEnabled
+    ? '<span style="color:#426b46;font-weight:700">✓ Meldingen staan aan op dit toestel</span>'
+    : '<span style="color:#8a6a2d;font-weight:700">Meldingen staan nog niet aan</span>';
+  const pushAction = pushEnabled
+    ? '<button class="btn light" type="button" onclick="go(&quot;profile&quot;)">Meldingsvoorkeuren bekijken</button>'
+    : iosNeedsInstall
+      ? '<span class="muted">Deze stap verschijnt zodra je BASECAMP op je beginscherm hebt gezet en via het icoontje opent.</span>'
+      : `<button class="btn" type="button" onclick="enablePushNotifications(true)">Meldingen inschakelen</button>`;
+  return `<section class="card" style="margin:20px 0;padding:20px;background:linear-gradient(135deg,#f5f0e2,#fffdf7);border:1px solid #dfd3b5;box-shadow:0 5px 18px rgba(38,61,48,.06)">
+    <div class="eyebrow">MAAK BASECAMP KLAAR VOOR VERTREK</div>
+    <h2 style="font:24px Georgia;color:#263d30;margin:7px 0 8px">Welkom in BASECAMP! 🎒</h2>
+    <p class="muted" style="line-height:1.65;margin:0 0 15px">Zet BASECAMP op je startscherm en schakel meldingen in. Dan vind je onze community snel terug en blijf je op de hoogte van berichten en avonturen.</p>
+    <div style="display:grid;gap:12px">
+      <div style="padding:13px;background:#fff;border:1px solid #e8e2d4;border-radius:10px">
+        <b>1. Installeer BASECAMP</b><div style="font-size:13px;margin:6px 0 10px">${installStatus}</div>
+        ${installed ? '' : `<button class="btn" type="button" onclick="installBasecampApp()">BASECAMP installeren</button>
+          <div id="basecamp-install-instructions" style="margin-top:9px">${basecampDeviceInstructions()}</div>`}
+      </div>
+      <div style="padding:13px;background:#fff;border:1px solid #e8e2d4;border-radius:10px">
+        <b>2. Schakel meldingen in</b><div style="font-size:13px;margin:6px 0 10px">${pushStatus}</div>
+        ${pushEnabled ? '' : `<p class="muted" style="margin:0 0 10px;line-height:1.55">Op iPhone moet BASECAMP eerst op het beginscherm staan. Open daarna de app via het icoontje en tik hieronder op inschakelen.</p>`}
+        ${pushAction}
+      </div>
+    </div>
+    <p class="muted" style="font-size:11px;line-height:1.5;margin:12px 0 0">Installeren is gratis. Meldingen zijn optioneel en kun je later altijd aanpassen via Profiel → Meldingen.</p>
+  </section>`;
+}
+
 let calendarMonthOffset = 0;
 let calendarFilter = 'alles';
 let editingCalendarEventId = null;
@@ -1264,6 +1362,8 @@ async function home() {
       </p>
       <button class="btn gold" onclick="go('discover')">Ontdek onze avonturen →</button>
     </div>
+
+    ${await basecampSetupCard()}
 
     ${await challengesWidget('home')}
 
@@ -3674,16 +3774,16 @@ async function savePushSubscription(subscription, preferences) {
   if (error) throw error;
 }
 
-async function enablePushNotifications() {
+async function enablePushNotifications(returnHome = false) {
   try {
     // Controleer de echte API op de service-workerregistratie. PushManager is
     // niet in elke Android/PWA-context als window.PushManager zichtbaar.
     if (!window.isSecureContext || !('serviceWorker' in navigator)) {
       throw new Error('Pushmeldingen zijn op deze browsercontext niet beschikbaar. Open BASECAMP via de geïnstalleerde app of Chrome en controleer je verbinding.');
     }
-    if (!('Notification' in window)) throw new Error('Meldingen worden niet ondersteund door deze browser.');
+    if (!('Notification' in window)) throw new Error('Meldingen worden hier niet ondersteund. Installeer BASECAMP eerst op je beginscherm en open de app via het icoontje.');
     const permission = await Notification.requestPermission();
-    if (permission !== 'granted') throw new Error('Je hebt geen toestemming gegeven voor meldingen. Pas dit eventueel aan in de Android-instellingen bij Apps → BASECAMP → Meldingen.');
+    if (permission !== 'granted') throw new Error('Je hebt geen toestemming gegeven voor meldingen. Pas de meldingsrechten aan in de instellingen van je toestel of browser en probeer opnieuw.');
     const registration = await navigator.serviceWorker.register('./service-worker.js');
     await navigator.serviceWorker.ready;
     if (!registration.pushManager || typeof registration.pushManager.subscribe !== 'function') {
@@ -3699,7 +3799,7 @@ async function enablePushNotifications() {
     const preferences = $('pushPrefChat') ? pushPreferenceValues() : {chat:true,community:true,travel:true,announcements:true};
     await savePushSubscription(subscription, preferences);
     alert('Pushmeldingen zijn ingeschakeld op dit toestel.');
-    await go('profile');
+    await go(returnHome ? 'home' : 'profile');
   } catch (error) {
     console.error('Pushmeldingen inschakelen mislukt:', error);
     alert(error.message || 'Pushmeldingen konden niet worden ingeschakeld.');
