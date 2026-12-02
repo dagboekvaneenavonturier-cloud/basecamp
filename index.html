@@ -8,6 +8,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -2363,6 +2364,12 @@ async function personalTravelEnvironment() {
     ${trip.image_url?`<img src="${esc(trip.image_url)}" alt="${esc(trip.title)}" style="width:100%;max-height:260px;object-fit:cover;border-radius:13px;margin-bottom:12px">`:''}
     <section class="card"><h3>Welkom bij jouw avontuur</h3><p class="muted">Hier vind je alle praktische informatie en voorbereidingen voor deze reis. Controleer deze pagina regelmatig: het team kan informatie aanvullen of aanpassen.</p>
     <button class="btn light" onclick="openTripDiscussion('${trip.id}')">Open de reischat →</button></section>
+    ${participation && info?.expedition_overview_url?`<section class="card" style="background:linear-gradient(135deg,#f5edda,#fffaf0);border:1px solid #dfc98f;padding:20px;box-shadow:0 5px 18px rgba(125,99,48,.09)">
+      <div class="eyebrow" style="color:#806b3e">BELANGRIJK VOOR JE VOORBEREIDING</div>
+      <h3 style="font:22px Georgia;color:#263d30;margin:8px 0">▤ Expeditieoverzicht invullen</h3>
+      <p style="color:#625b49;font-size:13px;line-height:1.6;margin:0 0 14px">In dit overzicht verzamelen we belangrijke informatie over jouw uitrusting en materiaal. Open het overzicht en vul de gevraagde gegevens aan, zodat we ons goed kunnen voorbereiden op het avontuur.</p>
+      <a class="btn" href="${esc(info.expedition_overview_url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;text-decoration:none;background:#526d50">Open het expeditieoverzicht ↗</a>
+    </section>`:''}
     <section class="card"><h3>Het begeleidingsteam</h3>
       ${(guideRows||[]).map(g=>{const person=guides[g.guide_user_id];return `<div class="row" style="justify-content:flex-start;padding:9px 0;border-bottom:1px solid var(--line)">${avatarMarkup(person?.avatar_url,person?.display_name)}<div><b>${esc(person?.display_name||'Begeleider')}</b><div class="muted">${esc(g.role_label||'Gids')}</div></div></div>`}).join('')||'<p class="muted">Het begeleidingsteam wordt binnenkort bekendgemaakt.</p>'}
     </section>
@@ -4421,6 +4428,11 @@ function travelInfoAdminForm(tripId,info,guides,memberOptions,documents=[],event
     ${field('excluded','Niet inbegrepen in de prijs')}
     ${field('preparation_tips','Tips voor je voorbereiding')}
     ${field('important_notes','Belangrijke informatie')}
+    <div class="field" style="padding:14px;background:#f4ead1;border:1px solid #e5d7b5;border-radius:10px">
+      <label for="travel-expedition_overview_url-${tripId}">Link naar het expeditieoverzicht (optioneel)</label>
+      <input id="travel-expedition_overview_url-${tripId}" type="url" inputmode="url" maxlength="2000" value="${esc(info.expedition_overview_url||'')}" placeholder="https://docs.google.com/spreadsheets/...">
+      <p class="muted" style="margin:6px 0 0">De link verschijnt opvallend in de persoonlijke reisomgeving van bevestigde deelnemers en toegewezen gidsen. Laat het veld leeg om de link te verwijderen.</p>
+    </div>
     <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
     <h3>Belangrijke data & voorbereidingsmomenten</h3>
     <p class="muted">Voeg komende afspraken en deadlines toe, zoals voorbereidingsweekends, briefings en betalingstermijnen.</p>
@@ -4496,6 +4508,16 @@ async function saveTravelInfo(tripId) {
   const keys=['flight_info','meeting_info','transport_info','itinerary','packing_list','included','excluded','preparation_tips','important_notes'];
   const payload={trip_id:tripId,updated_by:me.id,updated_at:new Date().toISOString()};
   keys.forEach(key=>payload[key]=$('travel-'+key+'-'+tripId)?.value.trim()||null);
+  const overviewUrl=$('travel-expedition_overview_url-'+tripId)?.value.trim()||'';
+  if(overviewUrl){
+    try{
+      const parsedUrl=new URL(overviewUrl);
+      if(parsedUrl.protocol!=='https:') throw new Error();
+    }catch(_){
+      return alert('Vul een geldige beveiligde link in die begint met https://');
+    }
+  }
+  payload.expedition_overview_url=overviewUrl||null;
   try {
     const {error}=await sb.from('trip_travel_info').upsert(payload,{onConflict:'trip_id'});
     if(error)throw error;
