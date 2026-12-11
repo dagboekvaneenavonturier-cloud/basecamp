@@ -9,6 +9,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -813,7 +814,115 @@ async function refreshAuth() {
   $('adminNavMobile').classList.toggle('hidden', !['admin','moderator'].includes(me.role));
 
   startNotificationRefresh();
-  await go('home');
+  await openNotificationDestination();
+}
+
+// Open de bestemming van een pushmelding nadat de gebruiker is ingelogd.
+async function openNotificationDestination() {
+  const params = new URLSearchParams(window.location.search);
+  const tripId = params.get('openTrip');
+  const microId = params.get('openMicro');
+  const eventId = params.get('openEvent');
+
+  // Geen pushbestemming: normaal naar de startpagina.
+  if (!tripId && !microId && !eventId) {
+    await go('home');
+    return;
+  }
+
+  // Parameters uit de adresbalk verwijderen, maar de bestemming eerst bewaren.
+  history.replaceState(
+    history.state,
+    '',
+    location.pathname + location.hash
+  );
+
+  try {
+    let calendarId = null;
+    let eventDate = null;
+    let filter = 'alles';
+
+    if (tripId) {
+      const { data, error } = await sb
+        .from('trips')
+        .select('id,start_date')
+        .eq('id', tripId)
+        .eq('status', 'published')
+        .maybeSingle();
+
+      if (error) throw error;
+      if (data) {
+        calendarId = 'trip-' + data.id;
+        eventDate = data.start_date;
+        filter = 'trip';
+      }
+    } else if (microId) {
+      const { data, error } = await sb
+        .from('adventure_calendar_events')
+        .select('id,start_date,event_type')
+        .eq('id', microId)
+        .eq('event_type', 'micro_avontuur')
+        .eq('status', 'published')
+        .maybeSingle();
+
+      if (error) throw error;
+      if (data) {
+        calendarId = 'event-' + data.id;
+        eventDate = data.start_date;
+        filter = data.event_type;
+      }
+    } else if (eventId) {
+      const { data, error } = await sb
+        .from('adventure_calendar_events')
+        .select('id,start_date,event_type')
+        .eq('id', eventId)
+        .eq('status', 'published')
+        .maybeSingle();
+
+      if (error) throw error;
+      if (data) {
+        calendarId = 'event-' + data.id;
+        eventDate = data.start_date;
+        filter = data.event_type || 'alles';
+      }
+    }
+
+    if (!calendarId) {
+      await go('home');
+      return;
+    }
+
+    // Stel de juiste maand en filter in voordat de kalender wordt opgebouwd.
+    if (eventDate) {
+      const targetDate = new Date(eventDate + 'T12:00:00');
+      const today = new Date();
+      calendarMonthOffset =
+        (targetDate.getFullYear() - today.getFullYear()) * 12 +
+        (targetDate.getMonth() - today.getMonth());
+    } else {
+      calendarMonthOffset = 0;
+    }
+    calendarFilter = filter;
+
+    await go('calendar');
+
+    // Het item staat in de maandagenda of in de lijst met komende activiteiten.
+    setTimeout(() => {
+      const element = document.getElementById('calendar-event-' + calendarId);
+      if (element) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        element.style.outline = '3px solid #66815f';
+        element.style.outlineOffset = '5px';
+        setTimeout(() => {
+          element.style.outline = '';
+          element.style.outlineOffset = '';
+        }, 3000);
+      }
+    }, 350);
+  } catch (error) {
+    console.error('BASECAMP kon de pushbestemming niet openen:', error);
+    await go('home');
+  }
 }
 
 function section(k,t,s = '') {
