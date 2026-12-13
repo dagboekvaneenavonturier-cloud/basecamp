@@ -10,6 +10,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -331,6 +332,7 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
     <nav id="nav">
       <button data-page="home" class="active">⌂ Home</button>
       <button data-page="community">◎ Community</button>
+      <button data-page="chat">☏ Chats</button>
       <button data-page="discover">⌖ Ontdek reizen</button>
       <button data-page="calendar">▦ Avonturenkalender</button>
 <button data-page="notifications">
@@ -348,6 +350,7 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
 <div id="mobile" class="mobile hidden">
   <button data-page="home">⌂<br>Home</button>
   <button data-page="community">◎<br>Community</button>
+  <button data-page="chat">☏<br>Chats</button>
   <button data-page="discover">⌖<br>Ontdek</button>
   <button data-page="calendar">▦<br>Kalender</button>
 <button data-page="notifications">
@@ -992,7 +995,6 @@ async function handleBasecampPopState(event) {
 }
 
 async function go(p) {
-  if (p === 'chat') { p = 'community'; communityMode = 'chats'; }
   if (me) {
     const currentState = captureNavigationState();
     try {
@@ -1008,7 +1010,7 @@ async function go(p) {
   page = p;
 
   document.querySelectorAll('[data-page]').forEach(button => {
-    button.classList.toggle('active', button.dataset.page === p || (p === 'community' && button.dataset.page === 'community'));
+    button.classList.toggle('active', button.dataset.page === p);
   });
 
   if (chatChannel) {
@@ -1565,13 +1567,13 @@ function inviteBasecampFriend(channel) {
 }
 
 function communityTabs(active) {
-  return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='feed'?'active':''}" onclick="setCommunityMode('feed')">◎ Communityberichten</button><button type="button" class="${active==='adventurers'?'active':''}" onclick="setCommunityMode('adventurers')">♧ Avonturiers</button><button type="button" class="${active==='chats'?'active':''}" onclick="setCommunityMode('chats')">☏ Chats</button></div>`;
+  return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='feed'?'active':''}" onclick="setCommunityMode('feed')">◎ Communityberichten</button><button type="button" class="${active==='adventurers'?'active':''}" onclick="setCommunityMode('adventurers')">♧ Avonturiers</button></div>`;
 }
-async function setCommunityMode(mode) { communityMode = ['adventurers','chats'].includes(mode) ? mode : 'feed'; await render(); }
+async function setCommunityMode(mode) { communityMode = mode === 'adventurers' ? 'adventurers' : 'feed'; await render(); }
 
 async function community() {
   const heading = section('DE ONTMOETINGSPLAATS','De community','Deel je plannen, stel vragen en inspireer andere avonturiers.');
-  const content = communityMode === 'adventurers' ? await adventurers(false) : communityMode === 'chats' ? await chat() : composer() + await postsHtml();
+  const content = communityMode === 'adventurers' ? await adventurers(false) : composer() + await postsHtml();
   return heading + communityTabs(communityMode) + content;
 }
 
@@ -3486,7 +3488,7 @@ async function chat() {
       </div></div>`;
     setTimeout(() => { const el = $('directMsgs'); if (el) el.scrollTop = el.scrollHeight; },0);
     if (selected) chatChannel = sb.channel('basecamp-direct-' + selected.id)
-      .on('postgres_changes',{event:'INSERT',schema:'public',table:'direct_messages',filter:'conversation_id=eq.' + selected.id},() => { if (page === 'community' && communityMode === 'chats' && chatCategory === 'direct') render(); })
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'direct_messages',filter:'conversation_id=eq.' + selected.id},() => { if (page === 'chat' && chatCategory === 'direct') render(); })
       .subscribe();
     return html;
   }
@@ -3533,7 +3535,7 @@ async function chat() {
     </div></div>`;
   setTimeout(() => { const el = $('msgs'); if (el) el.scrollTop = el.scrollHeight; },0);
   if (group && canReadGroup) chatChannel = sb.channel('basecamp-chat-' + room)
-    .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'group_id=eq.' + room},() => { if (page === 'community' && communityMode === 'chats') render(); }).subscribe();
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'group_id=eq.' + room},() => { if (page === 'chat') render(); }).subscribe();
   return html;
 }
 
