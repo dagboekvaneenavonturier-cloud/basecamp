@@ -332,7 +332,7 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
     <nav id="nav">
       <button data-page="home" class="active">⌂ Home</button>
       <button data-page="community">◎ Community</button>
-      <button data-page="chat">☏ Chats</button>
+      <button data-page="chat">☏ Chats <span id="chatCount" class="notification-badge hidden"></span></button>
       <button data-page="discover">⌖ Ontdek reizen</button>
       <button data-page="calendar">▦ Avonturenkalender</button>
 <button data-page="notifications">
@@ -350,7 +350,7 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
 <div id="mobile" class="mobile hidden">
   <button data-page="home">⌂<br>Home</button>
   <button data-page="community">◎<br>Community</button>
-  <button data-page="chat">☏<br>Chats</button>
+  <button data-page="chat">☏<br>Chats <span id="chatCountMobile" class="notification-badge hidden"></span></button>
   <button data-page="discover">⌖<br>Ontdek</button>
   <button data-page="calendar">▦<br>Kalender</button>
 <button data-page="notifications">
@@ -1049,6 +1049,7 @@ async function render() {
 
     $('main').innerHTML = html;
     await updateNotificationBadge();
+    await updateChatBadge();
   } catch (e) {
     $('main').innerHTML = `<div class="notice error">${esc(e.message || 'Er ging iets mis bij het laden.')}</div>`;
   }
@@ -1060,7 +1061,8 @@ async function unreadNotificationsCount() {
     announcementResult,
     chatResult,
     tripUpdateResult,
-    microSignupResult
+    microSignupResult,
+    calendarUpdateResult
   ] = await Promise.all([
     sb.from('trip_discussion_notifications')
       .select('id', {count:'exact', head:true})
@@ -1090,6 +1092,11 @@ async function unreadNotificationsCount() {
     sb.from('micro_adventure_admin_notifications')
       .select('id', {count:'exact', head:true})
       .eq('recipient_id', me.id)
+      .is('read_at', null),
+
+    sb.from('calendar_event_update_notifications')
+      .select('id', {count:'exact', head:true})
+      .eq('recipient_id', me.id)
       .is('read_at', null)
   ]);
 
@@ -1099,13 +1106,15 @@ async function unreadNotificationsCount() {
   if (chatResult.error) throw chatResult.error;
   if (tripUpdateResult.error) throw tripUpdateResult.error;
   if (microSignupResult.error) throw microSignupResult.error;
+  if (calendarUpdateResult.error) throw calendarUpdateResult.error;
 
   return (tripResult.count || 0) +
     (postResult.count || 0) +
     (announcementResult.count || 0) +
     (chatResult.count || 0) +
     (tripUpdateResult.count || 0) +
-    (microSignupResult.count || 0);
+    (microSignupResult.count || 0) +
+    (calendarUpdateResult.count || 0);
 }
 
 function communityRank(patchCount) {
@@ -1200,6 +1209,28 @@ function patchesHtml(rows, compact = false) {
     </div>`).join('')}</div>`;
 }
 
+async function updateChatBadge() {
+  if (!me) return null;
+  try {
+    const {count,error} = await sb.from('chat_message_notifications')
+      .select('id', {count:'exact', head:true})
+      .eq('recipient_id', me.id)
+      .is('read_at', null);
+    if (error) throw error;
+    const unread = count || 0;
+    ['chatCount','chatCountMobile'].forEach(id => {
+      const badge = $(id);
+      if (!badge) return;
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      badge.classList.toggle('hidden', unread === 0);
+    });
+    return unread;
+  } catch (error) {
+    console.error('Chatbadge bijwerken mislukt:', error);
+    return null;
+  }
+}
+
 async function updateNotificationBadge() {
   if (!me) return null;
 
@@ -1230,6 +1261,7 @@ function startNotificationRefresh() {
     if (!me) return;
 
     await updateNotificationBadge();
+    await updateChatBadge();
 
     if (page === 'notifications') {
       await render();
@@ -2760,7 +2792,8 @@ async function notifications() {
     {data: announcementItems, error: announcementError},
     {data: chatItems, error: chatError},
     {data: tripUpdateItems, error: tripUpdateError},
-    {data: microSignupItems, error: microSignupError}
+    {data: microSignupItems, error: microSignupError},
+    {data: calendarUpdateItems, error: calendarUpdateError}
   ] = await Promise.all([
     sb.from('trip_discussion_notifications')
       .select('id,trip_id,discussion_id,created_at,read_at')
@@ -2796,6 +2829,12 @@ async function notifications() {
       .select('id,event_id,participant_id,created_at,read_at')
       .eq('recipient_id', me.id)
       .is('read_at', null)
+      .order('created_at', {ascending: false}),
+
+    sb.from('calendar_event_update_notifications')
+      .select('id,event_id,title,message,created_at,read_at')
+      .eq('recipient_id', me.id)
+      .is('read_at', null)
       .order('created_at', {ascending: false})
   ]);
 
@@ -2805,6 +2844,7 @@ async function notifications() {
   if (chatError) throw chatError;
   if (tripUpdateError) throw tripUpdateError;
   if (microSignupError) throw microSignupError;
+  if (calendarUpdateError) throw calendarUpdateError;
 
   const trips = tripItems || [];
   const posts = postItems || [];
@@ -2812,8 +2852,9 @@ async function notifications() {
   const chats = chatItems || [];
   const tripUpdates = tripUpdateItems || [];
   const microSignups = microSignupItems || [];
+  const calendarUpdates = calendarUpdateItems || [];
 
-  if (trips.length === 0 && posts.length === 0 && announcements.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0) {
+  if (trips.length === 0 && posts.length === 0 && announcements.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0 && calendarUpdates.length === 0) {
     return section(
       'BASECAMP',
       'Meldingen',
@@ -3108,11 +3149,33 @@ async function notifications() {
     `;
   }
 
+  let calendarUpdateHtml = '';
+  if (calendarUpdates.length) {
+    const eventIds = [...new Set(calendarUpdates.map(n => n.event_id))];
+    const {data: eventRows, error: eventRowsError} = await sb.from('adventure_calendar_events')
+      .select('id,title,start_date').in('id', eventIds);
+    if (eventRowsError) throw eventRowsError;
+    const eventMap = Object.fromEntries((eventRows || []).map(e => [e.id, e]));
+    calendarUpdateHtml = `<div class="card"><h3>Berichten over activiteiten</h3><p class="muted">Praktische updates van de organisator van activiteiten waarvoor je bent ingeschreven.</p>${calendarUpdates.map(n => {
+      const event = eventMap[n.event_id];
+      return `<article style="border-bottom:1px solid var(--line);padding:14px 0"><div class="feedtop"><b>${esc(n.title || 'Activiteitenbericht')}</b><span class="badge">Nieuw bericht</span></div><p class="muted">${esc(event?.title || 'Activiteit')} · ${new Date(n.created_at).toLocaleString('nl-BE',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})}</p><p style="white-space:pre-wrap">${esc(n.message)}</p><button class="btn light" onclick="markCalendarUpdateRead('${n.id}')">Markeer als gelezen</button></article>`;
+    }).join('')}</div>`;
+  }
+
   return section(
     'BASECAMP',
     'Meldingen',
-    'Blijf op de hoogte van reisupdates, reisgesprekken, communityreacties en chatberichten.'
-  ) + microSignupHtml + tripUpdateHtml + announcementHtml + tripHtml + postHtml + chatHtml;
+    'Blijf op de hoogte van reisupdates, activiteiten, communityreacties en chatberichten.'
+  ) + calendarUpdateHtml + microSignupHtml + tripUpdateHtml + announcementHtml + tripHtml + postHtml + chatHtml;
+}
+
+async function markCalendarUpdateRead(notificationId) {
+  const {error} = await sb.from('calendar_event_update_notifications')
+    .update({read_at:new Date().toISOString()})
+    .eq('id', notificationId)
+    .eq('recipient_id', me.id);
+  if (error) return alert('Melding markeren mislukt: ' + error.message);
+  await render();
 }
 
 async function markMicroSignupRead(notificationId) {
@@ -3507,6 +3570,15 @@ async function chat() {
       .select('id,user_id,content,created_at').eq('group_id',room).order('created_at').limit(100);
     if (messageError) throw messageError;
     messages = messageRows || [];
+  }
+  // Zodra een lid een groep opent, zijn de meldingen voor die groep gelezen.
+  if (group && canReadGroup) {
+    const {error:readError} = await sb.from('chat_message_notifications')
+      .update({read_at:new Date().toISOString()})
+      .eq('recipient_id',me.id)
+      .eq('group_id',group.id)
+      .is('read_at',null);
+    if (readError) console.error('Chatmeldingen als gelezen markeren mislukt:',readError);
   }
   const names = await profilesFor(messages.map(m => m.user_id));
   const chatPolls = await pollsFor('message',messages.map(m => m.id));
@@ -4482,12 +4554,39 @@ function calendarEventHtml(item) {
     <div><div class="calendar-type">${esc(kind)}</div><h3>${esc(item.title)}</h3>
       <p class="muted">${range}${when}${location}</p>
       ${item.description?`<p class="muted">${esc(item.description).slice(0,230)}${item.description.length>230?'…':''}</p>`:''}
-      ${item.calendar_kind==='trip'?`${item.website_url?`<a class="btn light" href="${esc(item.website_url)}" target="_blank" rel="noopener noreferrer">Meer info op onze website ↗</a>`:''}<button class="btn light" onclick="openTripDiscussion('${item.id}')">Bekijk reisgesprek</button>`:item.signup_url?`<a class="btn light" href="${esc(item.signup_url)}" target="_blank" rel="noopener">Meer informatie / inschrijven ↗</a>`:''}
+      ${item.calendar_kind==='trip'?`${item.website_url?`<a class="btn light" href="${esc(item.website_url)}" target="_blank" rel="noopener noreferrer">Meer info op onze website ↗</a>`:''}<button class="btn light" onclick="openTripDiscussion('${item.id}')">Bekijk reisgesprek</button>`:`${item.signup_url?`<a class="btn light" href="${esc(item.signup_url)}" target="_blank" rel="noopener">Meer informatie / inschrijven ↗</a>`:''}${item.signup_enabled?`<div style="margin-top:12px;padding:11px;background:#f4f6f0;border:1px solid #e0e6da;border-radius:10px"><div class="muted" style="margin-bottom:8px">${item.signup_count||0} ${item.signup_count===1?'lid ingeschreven':'leden ingeschreven'}</div><button class="btn ${item.is_registered?'light':''}" onclick="toggleCalendarRegistration('${item.id}',${item.is_registered?'true':'false'})">${item.is_registered?'Ik ga niet meer mee':'Ik ga mee'}</button></div>`:''}`}
     </div>
   </article>`;
 }
+async function toggleCalendarRegistration(eventId, currentlyRegistered) {
+  if (!me?.id) return alert('Log eerst in om je in te schrijven.');
+  try {
+    if (currentlyRegistered) {
+      const {error} = await sb.from('calendar_event_registrations').delete().eq('event_id',eventId).eq('user_id',me.id);
+      if (error) throw error;
+      alert('Je inschrijving is geannuleerd.');
+    } else {
+      const {error} = await sb.from('calendar_event_registrations').insert({event_id:eventId,user_id:me.id});
+      if (error) {
+        if (error.code === '23505') alert('Je bent al ingeschreven voor deze activiteit.');
+        else throw error;
+      } else alert('Je bent ingeschreven!');
+    }
+    await render();
+  } catch (error) {
+    alert('Inschrijving aanpassen mislukt: ' + (error.message || error));
+  }
+}
+
 async function adventureCalendar() {
   const items=await calendarData();
+  const signupEventIds=items.filter(x=>x.calendar_kind==='event'&&x.signup_enabled).map(x=>x.id);
+  if(signupEventIds.length){
+    const {data:signupCounts,error:signupError}=await sb.rpc('get_calendar_event_signup_counts',{p_event_ids:signupEventIds});
+    if(signupError)throw signupError;
+    const signupByEvent=Object.fromEntries((signupCounts||[]).map(row=>[row.event_id,row]));
+    items.forEach(item=>{if(item.calendar_kind==='event'&&item.signup_enabled){const row=signupByEvent[item.id]||{};item.signup_count=Number(row.signup_count||0);item.is_registered=Boolean(row.is_registered);}});
+  }
   const filtered=items.filter(x=>calendarFilter==='alles'||(calendarFilter==='trip'?x.calendar_kind==='trip':x.calendar_kind==='event'&&x.event_type===calendarFilter));
   const today=localDateISO();
   const base=new Date(); base.setDate(1); base.setMonth(base.getMonth()+calendarMonthOffset);
@@ -4535,7 +4634,8 @@ function calendarAdminForm(event={}) {
     <div class="grid"><div class="field"><label for="calStartTime">Startuur</label><input id="calStartTime" type="time" value="${esc((event.start_time||'').slice(0,5))}"></div><div class="field"><label for="calEndTime">Einduur</label><input id="calEndTime" type="time" value="${esc((event.end_time||'').slice(0,5))}"></div></div>
     <div class="field"><label for="calLocation">Locatie</label><input id="calLocation" value="${esc(event.location||'')}" placeholder="Bijv. Ardennen / Online"></div>
     <div class="field"><label for="calDescription">Beschrijving</label><textarea id="calDescription" placeholder="Wat staat er op het programma?">${esc(event.description||'')}</textarea></div>
-    <div class="field"><label for="calSignup">Link voor meer informatie of inschrijving</label><input id="calSignup" type="url" value="${esc(event.signup_url||'')}" placeholder="https://..."></div>
+    <div class="field"><label for="calSignup">Link voor meer informatie of externe inschrijving (optioneel)</label><input id="calSignup" type="url" value="${esc(event.signup_url||'')}" placeholder="https://..."></div>
+    <div class="field" style="padding:12px;background:#f4f6f0;border:1px solid #e0e6da;border-radius:10px"><label style="display:flex;align-items:flex-start;gap:9px;font-size:13px"><input id="calSignupEnabled" type="checkbox" style="width:auto;margin-top:2px" ${event.signup_enabled?'checked':''}><span><b>Inschrijvingen inschakelen in BASECAMP</b><br><span class="muted">Leden kunnen zich aanmelden of uitschrijven. Jij ziet de deelnemers en kunt hen een groepsbericht sturen.</span></span></label></div>
     <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" onclick="saveCalendarEvent('${event.id||''}')">${editing?'Wijzigingen opslaan':'Activiteit toevoegen'}</button>${editing?`<button class="btn light" onclick="cancelCalendarEdit()">Annuleren</button>`:''}</div>
   </div>`;
 }
@@ -4562,7 +4662,7 @@ async function saveCalendarEvent(id){
   const title=$('calTitle').value.trim(), start=$('calStart').value, end=$('calEnd').value;
   if(!title||!start)return alert('Vul minstens een naam en startdatum in.');
   if(end&&end<start)return alert('De einddatum kan niet vóór de startdatum liggen.');
-  const payload={title,event_type:$('calType').value,status:$('calStatus').value,start_date:start,end_date:end||null,start_time:$('calStartTime').value||null,end_time:$('calEndTime').value||null,location:$('calLocation').value.trim()||null,description:$('calDescription').value.trim()||null,signup_url:$('calSignup').value.trim()||null,updated_at:new Date().toISOString()};
+  const payload={title,event_type:$('calType').value,status:$('calStatus').value,start_date:start,end_date:end||null,start_time:$('calStartTime').value||null,end_time:$('calEndTime').value||null,location:$('calLocation').value.trim()||null,description:$('calDescription').value.trim()||null,signup_url:$('calSignup').value.trim()||null,signup_enabled:$('calSignupEnabled').checked,updated_at:new Date().toISOString()};
   try{
     let result;
     if(id)result=await sb.from('adventure_calendar_events').update(payload).eq('id',id);
@@ -4571,6 +4671,34 @@ async function saveCalendarEvent(id){
     editingCalendarEventId=null;alert(id?'Activiteit bijgewerkt.':'Activiteit toegevoegd aan de kalender.');await render();
   }catch(error){alert('Opslaan mislukt: '+(error.message||error));}
 }
+async function sendCalendarEventMessage(eventId) {
+  if (me?.role !== 'admin') return alert('Alleen beheerders kunnen deelnemers berichten sturen.');
+  const title = ($('calendar-message-title-' + eventId)?.value || '').trim();
+  const message = ($('calendar-message-body-' + eventId)?.value || '').trim();
+  if (!title || !message) return alert('Vul zowel een titel als een bericht in.');
+  try {
+    const [{data:eventRow,error:eventError},{data:registrations,error:registrationError}] = await Promise.all([
+      sb.from('adventure_calendar_events').select('id,title,signup_enabled').eq('id',eventId).maybeSingle(),
+      sb.from('calendar_event_registrations').select('user_id').eq('event_id',eventId)
+    ]);
+    if (eventError) throw eventError;
+    if (registrationError) throw registrationError;
+    if (!eventRow || !eventRow.signup_enabled) throw new Error('Inschrijvingen zijn voor deze activiteit niet ingeschakeld.');
+    const recipients = [...new Set((registrations || []).map(r => r.user_id).filter(Boolean))];
+    if (!recipients.length) return alert('Er zijn geen leden ingeschreven om dit bericht naar te sturen.');
+    if (!confirm(`Dit bericht wordt als BASECAMP-melding verstuurd naar ${recipients.length} ingeschreven ${recipients.length===1?'lid':'leden'}. Doorgaan?`)) return;
+    const rows = recipients.map(recipient_id => ({event_id:eventId,recipient_id,title,message,created_by:me.id}));
+    const {error:insertError} = await sb.from('calendar_event_update_notifications').insert(rows);
+    if (insertError) throw insertError;
+    alert(`Bericht verstuurd naar ${recipients.length} ${recipients.length===1?'lid':'leden'}.`);
+    $('calendar-message-title-' + eventId).value = '';
+    $('calendar-message-body-' + eventId).value = '';
+    await render();
+  } catch (error) {
+    alert('Bericht versturen mislukt: ' + (error.message || error));
+  }
+}
+
 async function deleteCalendarEvent(id){
   if(me?.role!=='admin')return alert('Alleen beheerders kunnen activiteiten verwijderen.');
   if(!confirm('Deze activiteit definitief verwijderen uit de kalender?'))return;
@@ -4578,12 +4706,14 @@ async function deleteCalendarEvent(id){
   if(error)return alert('Verwijderen mislukt: '+error.message);
   await render();
 }
-function calendarAdminEventRow(e,microInfo={},archived=false){
+function calendarAdminEventRow(e,microInfo={},archived=false,signupInfo={}){
   const dateLine=`${calendarDate(e.start_date)}${e.end_date&&e.end_date!==e.start_date?' – '+calendarDate(e.end_date):''} · ${esc(calendarTypeLabel(e.event_type))}`;
   const statusLabel=e.status==='published'?'Gepubliceerd':e.status==='draft'?'Concept':'Geannuleerd';
   const microDetails=!archived&&e.event_type==='micro_avontuur'?`<div class="card" style="margin-top:10px;background:#f7f6f1"><b>Persoonlijke micro-avonturenomgeving</b><div class="field"><label>Afspraakuur en afspraakinfo</label><input id="micro-time-${e.id}" value="${esc(microInfo[e.id]?.meeting_time||'')}" placeholder="Bijv. 09:30 verzamelen aan de parking"></div><div class="field"><label>Google Maps-link</label><input id="micro-map-${e.id}" type="url" value="${esc(microInfo[e.id]?.maps_url||'')}" placeholder="https://maps.google.com/..."></div><div class="field"><label>Kleine paklijst</label><textarea id="micro-pack-${e.id}" rows="3" placeholder="Wandelschoenen&#10;Regenjas&#10;Drinkfles">${esc(microInfo[e.id]?.packing_list||'')}</textarea></div><button class="btn" onclick="saveMicroAdventureInfo('${e.id}')">Praktische info opslaan</button></div>`:'';
+  const signupMembers=(signupInfo[e.id]?.members||[]).map(m=>`<div style="padding:6px 0;border-bottom:1px solid #e6e5dc">${profileIdentity(m.person,m.user_id)} <span class="muted">· ${new Date(m.created_at).toLocaleDateString('nl-BE')}</span></div>`).join('');
+  const signupDetails=!archived&&e.signup_enabled?`<div class="card" style="margin-top:10px;background:#f4f6f0"><b>Ingeschreven leden (${(signupInfo[e.id]?.members||[]).length})</b><div style="margin:8px 0">${signupMembers||'<span class="muted">Nog niemand ingeschreven.</span>'}</div><div class="field"><label for="calendar-message-title-${e.id}">Titel van het bericht</label><input id="calendar-message-title-${e.id}" maxlength="120" placeholder="Bijv. Praktische info voor zaterdag"></div><div class="field"><label for="calendar-message-body-${e.id}">Bericht aan alle ingeschreven leden</label><textarea id="calendar-message-body-${e.id}" rows="4" maxlength="5000" placeholder="Schrijf hier je bericht..."></textarea></div><button class="btn" onclick="sendCalendarEventMessage('${e.id}')" ${(signupInfo[e.id]?.members||[]).length?'':'disabled'}>Bericht sturen naar deelnemers</button><p class="muted" style="margin:8px 0 0">Het bericht verschijnt bij Meldingen in BASECAMP bij alle huidige ingeschreven leden.</p></div>`:'';
   const actions=archived?`<span class="tag">Automatisch gearchiveerd</span><button class="btn light" onclick="deleteCalendarEvent('${e.id}')">Verwijderen</button>`:`<button class="btn light" onclick="editCalendarEvent('${e.id}')">Bewerken</button><button class="btn light" onclick="deleteCalendarEvent('${e.id}')">Verwijderen</button>`;
-  return `<div class="calendar-admin-row"><div style="flex:1;min-width:240px"><b>${esc(e.title)}</b><div class="muted">${dateLine} · ${archived?'Gearchiveerd':statusLabel}</div>${microDetails}</div><div class="row" style="justify-content:flex-start;flex-wrap:wrap">${actions}</div></div>`;
+  return `<div class="calendar-admin-row"><div style="flex:1;min-width:240px"><b>${esc(e.title)}</b><div class="muted">${dateLine} · ${archived?'Gearchiveerd':statusLabel}</div>${signupDetails}${microDetails}</div><div class="row" style="justify-content:flex-start;flex-wrap:wrap">${actions}</div></div>`;
 }
 async function adminCalendar(){
   if(me?.role!=='admin')return '<div class="notice">Alleen beheerders kunnen kalenderactiviteiten beheren. Je kunt de gepubliceerde kalender wel bekijken via Avonturenkalender.</div>';
@@ -4598,7 +4728,15 @@ async function adminCalendar(){
   const microIds=allEvents.filter(e=>e.event_type==='micro_avontuur'&&!isCalendarEventArchived(e,today)).map(e=>e.id);
   let microInfo={};
   if(microIds.length){const {data:rows,error:infoError}=await sb.from('micro_adventure_info').select('*').in('event_id',microIds);if(infoError)throw infoError;microInfo=Object.fromEntries((rows||[]).map(r=>[r.event_id,r]));}
-  return `<div class="card"><div class="eyebrow">KALENDERBEHEER</div><h3>Activiteiten toevoegen</h3><p class="muted">Gepubliceerde micro-avonturen verschijnen automatisch onder Ontdek reizen → Micro-avonturen. Kies bij soort activiteit voor Micro-avontuur. Hier kun je ook de persoonlijke praktische informatie beheren.</p><p class="muted">Afgelopen activiteiten worden automatisch naar het archief verplaatst zodra hun einddatum (of startdatum als er geen einddatum is) voorbij is. Ze blijven bewaard, maar kunnen niet meer worden bewerkt.</p></div>${calendarAdminForm(editing||{})}<h3 style="font:20px Georgia;margin-top:22px">Actieve activiteiten <span class="tag">${activeEvents.length}</span></h3><div class="calendar-admin-list">${activeEvents.length?activeEvents.map(e=>calendarAdminEventRow(e,microInfo,false)).join(''):'<p class="muted">Er staan geen actieve activiteiten gepland.</p>'}</div><h3 style="font:20px Georgia;margin-top:28px">Gearchiveerde activiteiten <span class="tag">${archivedEvents.length}</span></h3><p class="muted">Deze activiteiten zijn afgelopen. Ze blijven hier bewaard ter inzage.</p><div class="calendar-admin-list">${archivedEvents.length?archivedEvents.map(e=>calendarAdminEventRow(e,{},true)).join(''):'<p class="muted">Het archief is nog leeg.</p>'}</div>`;
+  const signupIds=activeEvents.filter(e=>e.signup_enabled).map(e=>e.id);
+  let signupInfo={};
+  if(signupIds.length){
+    const {data:signupRows,error:signupError}=await sb.from('calendar_event_registrations').select('event_id,user_id,created_at').in('event_id',signupIds).order('created_at',{ascending:true});
+    if(signupError)throw signupError;
+    const signupNames=await profilesFor((signupRows||[]).map(r=>r.user_id));
+    (signupRows||[]).forEach(r=>{(signupInfo[r.event_id] ||= {members:[]}).members.push({...r,person:signupNames[r.user_id]});});
+  }
+  return `<div class="card"><div class="eyebrow">KALENDERBEHEER</div><h3>Activiteiten toevoegen</h3><p class="muted">Gepubliceerde micro-avonturen verschijnen automatisch onder Ontdek reizen → Micro-avonturen. Kies bij soort activiteit voor Micro-avontuur. Hier kun je ook de persoonlijke praktische informatie beheren.</p><p class="muted">Afgelopen activiteiten worden automatisch naar het archief verplaatst zodra hun einddatum (of startdatum als er geen einddatum is) voorbij is. Ze blijven bewaard, maar kunnen niet meer worden bewerkt.</p></div>${calendarAdminForm(editing||{})}<h3 style="font:20px Georgia;margin-top:22px">Actieve activiteiten <span class="tag">${activeEvents.length}</span></h3><div class="calendar-admin-list">${activeEvents.length?activeEvents.map(e=>calendarAdminEventRow(e,microInfo,false,signupInfo)).join(''):'<p class="muted">Er staan geen actieve activiteiten gepland.</p>'}</div><h3 style="font:20px Georgia;margin-top:28px">Gearchiveerde activiteiten <span class="tag">${archivedEvents.length}</span></h3><p class="muted">Deze activiteiten zijn afgelopen. Ze blijven hier bewaard ter inzage.</p><div class="calendar-admin-list">${archivedEvents.length?archivedEvents.map(e=>calendarAdminEventRow(e,{},true)).join(''):'<p class="muted">Het archief is nog leeg.</p>'}</div>`;
 }
 
 function adminMenu(active) {
