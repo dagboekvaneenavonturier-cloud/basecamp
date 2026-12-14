@@ -1394,11 +1394,13 @@ async function postsHtml() {
       </button>
 
       ${postComments.map(c => `
-        <div class="muted" style="margin:8px 0;padding:8px 10px;border-left:2px solid #d8c9a5">
-          ${profileIdentity(commentNames[c.user_id], c.user_id)}:
-          ${linkifyText(c.content)}
+        <div class="muted" style="display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:10px 12px;border-left:3px solid #d8c9a5;border-radius:0 7px 7px 0;background:rgba(216,201,165,.10);overflow-wrap:anywhere">
+          <div style="display:block;width:100%;margin:0 0 6px;font-weight:650;line-height:1.4">
+            ${profileIdentity(commentNames[c.user_id], c.user_id)}
+          </div>
+          <div style="display:block;width:100%;white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere">${linkifyText(c.content)}</div>
           ${c.user_id === me.id ? `
-            <div style="margin-top:5px">
+            <div style="margin-top:7px">
               <button class="btn light" onclick="editCommunityComment('${c.id}')">Bewerken</button> <button class="btn light" onclick="deleteCommunityComment('${c.id}')">Verwijderen</button>
             </div>
           ` : ''}
