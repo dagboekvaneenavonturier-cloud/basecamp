@@ -331,6 +331,7 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
   <aside>
     <nav id="nav">
       <button data-page="home" class="active">⌂ Home</button>
+      <button data-page="inspiration">✦ Avonturenprikkel</button>
       <button data-page="community">◎ Community</button>
       <button data-page="chat">☏ Chats <span id="chatCount" class="notification-badge hidden"></span></button>
       <button data-page="discover">⌖ Ontdek reizen</button>
@@ -349,6 +350,7 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
 
 <div id="mobile" class="mobile hidden">
   <button data-page="home">⌂<br>Home</button>
+  <button data-page="inspiration">✦<br>Prikkel</button>
   <button data-page="community">◎<br>Community</button>
   <button data-page="chat">☏<br>Chats <span id="chatCountMobile" class="notification-badge hidden"></span></button>
   <button data-page="discover">⌖<br>Ontdek</button>
@@ -1029,6 +1031,7 @@ async function render() {
 
     const html =
       page === 'home' ? await home() :
+      page === 'inspiration' ? await adventurePrikkels() :
       page === 'community' ? await community() :
       page === 'challenges' ? await challengesPage() :
       page === 'discover' ? await discover() :
@@ -1062,7 +1065,8 @@ async function unreadNotificationsCount() {
     chatResult,
     tripUpdateResult,
     microSignupResult,
-    calendarUpdateResult
+    calendarUpdateResult,
+    prikkelResult
   ] = await Promise.all([
     sb.from('trip_discussion_notifications')
       .select('id', {count:'exact', head:true})
@@ -1097,6 +1101,11 @@ async function unreadNotificationsCount() {
     sb.from('calendar_event_update_notifications')
       .select('id', {count:'exact', head:true})
       .eq('recipient_id', me.id)
+      .is('read_at', null),
+
+    sb.from('adventure_prikkel_notifications')
+      .select('id', {count:'exact', head:true})
+      .eq('recipient_id', me.id)
       .is('read_at', null)
   ]);
 
@@ -1107,6 +1116,7 @@ async function unreadNotificationsCount() {
   if (tripUpdateResult.error) throw tripUpdateResult.error;
   if (microSignupResult.error) throw microSignupResult.error;
   if (calendarUpdateResult.error) throw calendarUpdateResult.error;
+  if (prikkelResult.error) throw prikkelResult.error;
 
   return (tripResult.count || 0) +
     (postResult.count || 0) +
@@ -1114,7 +1124,8 @@ async function unreadNotificationsCount() {
     (chatResult.count || 0) +
     (tripUpdateResult.count || 0) +
     (microSignupResult.count || 0) +
-    (calendarUpdateResult.count || 0);
+    (calendarUpdateResult.count || 0) +
+    (prikkelResult.count || 0);
 }
 
 function communityRank(patchCount) {
@@ -1507,6 +1518,8 @@ async function home() {
     </div>
 
     ${await basecampSetupCard()}
+
+    ${await latestAdventurePrikkelCard()}
 
     ${await challengesWidget('home')}
 
@@ -2793,7 +2806,8 @@ async function notifications() {
     {data: chatItems, error: chatError},
     {data: tripUpdateItems, error: tripUpdateError},
     {data: microSignupItems, error: microSignupError},
-    {data: calendarUpdateItems, error: calendarUpdateError}
+    {data: calendarUpdateItems, error: calendarUpdateError},
+    {data: prikkelItems, error: prikkelError}
   ] = await Promise.all([
     sb.from('trip_discussion_notifications')
       .select('id,trip_id,discussion_id,created_at,read_at')
@@ -2835,6 +2849,12 @@ async function notifications() {
       .select('id,event_id,title,message,created_at,read_at')
       .eq('recipient_id', me.id)
       .is('read_at', null)
+      .order('created_at', {ascending: false}),
+
+    sb.from('adventure_prikkel_notifications')
+      .select('id,prikkel_id,created_at,read_at')
+      .eq('recipient_id', me.id)
+      .is('read_at', null)
       .order('created_at', {ascending: false})
   ]);
 
@@ -2845,6 +2865,7 @@ async function notifications() {
   if (tripUpdateError) throw tripUpdateError;
   if (microSignupError) throw microSignupError;
   if (calendarUpdateError) throw calendarUpdateError;
+  if (prikkelError) throw prikkelError;
 
   const trips = tripItems || [];
   const posts = postItems || [];
@@ -2853,8 +2874,9 @@ async function notifications() {
   const tripUpdates = tripUpdateItems || [];
   const microSignups = microSignupItems || [];
   const calendarUpdates = calendarUpdateItems || [];
+  const prikkelNotifications = prikkelItems || [];
 
-  if (trips.length === 0 && posts.length === 0 && announcements.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0 && calendarUpdates.length === 0) {
+  if (trips.length === 0 && posts.length === 0 && announcements.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0 && calendarUpdates.length === 0 && prikkelNotifications.length === 0) {
     return section(
       'BASECAMP',
       'Meldingen',
@@ -3162,11 +3184,33 @@ async function notifications() {
     }).join('')}</div>`;
   }
 
+  let prikkelNotificationHtml = '';
+  if (prikkelNotifications.length) {
+    const prikkelIds = [...new Set(prikkelNotifications.map(n => n.prikkel_id))];
+    const {data: prikkelRows, error: prikkelRowsError} = await sb.from('adventure_prikkels')
+      .select('id,title,summary,published_at').in('id', prikkelIds);
+    if (prikkelRowsError) throw prikkelRowsError;
+    const prikkelMap = Object.fromEntries((prikkelRows || []).map(x => [x.id,x]));
+    prikkelNotificationHtml = `<div class="card"><h3>Nieuwe avonturenprikkel</h3>${prikkelNotifications.map(n => {
+      const item = prikkelMap[n.prikkel_id];
+      if (!item) return '';
+      return `<article style="border-bottom:1px solid var(--line);padding:13px 0"><div class="feedtop"><b>${esc(item.title)}</b><span class="tag">Nieuwe inspiratie</span></div><p class="muted">${esc(item.summary || 'Er staat een nieuwe avonturenprikkel voor je klaar.')}</p><button class="btn light" onclick="openAdventurePrikkel('${n.id}','${n.prikkel_id}')">Lees de prikkel →</button></article>`;
+    }).join('')}</div>`;
+  }
+
   return section(
     'BASECAMP',
     'Meldingen',
     'Blijf op de hoogte van reisupdates, activiteiten, communityreacties en chatberichten.'
-  ) + calendarUpdateHtml + microSignupHtml + tripUpdateHtml + announcementHtml + tripHtml + postHtml + chatHtml;
+  ) + prikkelNotificationHtml + calendarUpdateHtml + microSignupHtml + tripUpdateHtml + announcementHtml + tripHtml + postHtml + chatHtml;
+}
+
+async function openAdventurePrikkel(notificationId, prikkelId) {
+  const {error} = await sb.from('adventure_prikkel_notifications')
+    .update({read_at:new Date().toISOString()}).eq('id',notificationId).eq('recipient_id',me.id);
+  if (error) return alert('Melding openen lukte niet: ' + error.message);
+  await go('inspiration');
+  setTimeout(() => { const el = document.getElementById('prikkel-' + prikkelId); if (el) el.scrollIntoView({behavior:'smooth',block:'start'}); },100);
 }
 
 async function markCalendarUpdateRead(notificationId) {
@@ -4742,7 +4786,7 @@ async function adminCalendar(){
 function adminMenu(active) {
   const items = [
     ['overview','▦','Overzicht'],['activity','◷','Activiteit'],['members','♙','Leden'],['trips','⌖','Reizen'],
-    ['calendar','▦','Kalender'],['community','◎','Community'],['chatgroups','☏','Chatgroepen'],['admins','⚙','Beheerders']
+    ['calendar','▦','Kalender'],['prikkels','✦','Avonturenprikkels'],['community','◎','Community'],['chatgroups','☏','Chatgroepen'],['admins','⚙','Beheerders']
   ];
   return `<div class="row" style="gap:7px;flex-wrap:wrap;margin:16px 0 20px">
     ${items.map(([key,icon,label]) => `<button class="btn ${active===key?'':'light'}" onclick="setAdminSection('${key}')">${icon} ${label}</button>`).join('')}
@@ -4886,11 +4930,129 @@ async function saveTravelInfo(tripId) {
   }
 }
 
+// =============================================
+// AVONTURENPRIKKELS
+// =============================================
+const PRIKKEL_IDEAS = [
+  {category:'Bestemming in de kijker',title:'5 Europese rivieren die vragen om een packraft',summary:'Ontdek verrassende waterwegen voor een volgend avontuur.',body:'Een packraftavontuur hoeft niet ver weg te zijn. Ook dichter bij huis liggen rivieren en landschappen die uitnodigen om op ontdekking te gaan.\n\nIn deze prikkel nemen we je mee naar vijf plekken. Per bestemming kun je kort vertellen wat ze bijzonder maakt, welk type peddelaar er past en waar je rekening mee moet houden.\n\nWelke rivier staat bovenaan jouw lijstje?'},
+  {category:'Avonturenkennis',title:'Wat neem je mee op een meerdaagse packrafttocht?',summary:'Een praktische blik op materiaal, gewicht en comfort onderweg.',body:'Een goede uitrusting maakt een meerdaagse tocht comfortabeler en veiliger. Maar wat heb je echt nodig, en wat kun je thuislaten?\n\nDenk aan de combinatie van peddelmateriaal, waterdichte opberging, slaapmateriaal, kleding en eten. Vertrek vanuit de omstandigheden en de tocht, niet vanuit de spullen die je toevallig al hebt.\n\nWelke uitrusting neem jij altijd mee?'},
+  {category:'De kleine uitdaging',title:'Plan dit weekend een micro-avontuur',summary:'Een kleine opdracht om even uit je dagelijkse routine te stappen.',body:'Je hoeft geen verre reis te boeken om buiten te zijn. Kies dit weekend een plek waar je nog nooit bent geweest, trek eropuit en maak er een kleine ontdekkingstocht van.\n\nNeem een thermos mee, laat je route niet volledig bepalen door een app en geef jezelf de tijd om onderweg iets nieuws te ontdekken.\n\nDeel achteraf je foto of tip met de BASECAMP-community.'},
+  {category:'Avonturiers aan het woord',title:'De mooiste les die je onderweg hebt geleerd',summary:'Een uitnodiging om ervaringen te delen met andere avonturiers.',body:'Iedereen die regelmatig op avontuur trekt, heeft wel een moment waarop iets anders liep dan verwacht. Soms leer je net daar het meest uit.\n\nWat was jouw meest waardevolle les onderweg? Misschien een praktische tip, een onverwachte ontmoeting of een moment waarop je jezelf verbaasde.\n\nDeel jouw ervaring met de community en inspireer iemand anders.'},
+  {category:'Droom verder',title:'Een nacht buiten: wat maakt een bivak bijzonder?',summary:'Over eenvoud, voorbereiding en wakker worden midden in de natuur.',body:'Een nacht buiten hoeft niet ingewikkeld te zijn. Met een goede voorbereiding, respect voor de omgeving en de juiste uitrusting kan een eenvoudige bivak uitgroeien tot een herinnering die blijft hangen.\n\nDenk vooraf na over de toegelaten locaties, het weer, je slaapmateriaal en hoe je de plek achterlaat.\n\nWaar zou jij graag eens wakker worden?'}
+];
+
+function prikkelDate(value, withTime=true) {
+  if (!value) return '';
+  const d = new Date(value);
+  return d.toLocaleString('nl-BE', withTime ? {weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'} : {day:'numeric',month:'long',year:'numeric'});
+}
+
+async function latestAdventurePrikkelCard() {
+  const {data,error} = await sb.from('adventure_prikkels').select('id,title,summary,image_url,published_at,category')
+    .eq('status','published').order('published_at',{ascending:false}).limit(1).maybeSingle();
+  if (error) throw error;
+  if (!data) return `<div class="card" style="border-left:4px solid #718763"><div class="eyebrow">AVONTURIERSBORD</div><h3>De avonturenprikkel komt eraan</h3><p class="muted">Binnenkort vind je hier iedere week een nieuwe dosis inspiratie.</p></div>`;
+  return `<article class="card" style="padding:0;overflow:hidden;border:1px solid #dcd9cc;cursor:pointer" onclick="go('inspiration')">${data.image_url?`<img src="${esc(data.image_url)}" alt="" style="display:block;width:100%;max-height:230px;object-fit:cover">`:''}<div style="padding:16px"><div class="row"><span class="eyebrow">AVONTURENPRIKKEL VAN DE WEEK</span><span class="tag">${esc(data.category||'Inspiratie')}</span></div><h3 style="font:22px Georgia;margin:8px 0">${esc(data.title)}</h3><p class="muted">${esc(data.summary||'Een nieuwe dosis inspiratie voor je volgende avontuur.')}</p><span class="tag">Lees de prikkel →</span></div></article>`;
+}
+
+async function adventurePrikkels() {
+  const {data,error} = await sb.from('adventure_prikkels').select('id,title,summary,content,image_url,category,published_at')
+    .eq('status','published').order('published_at',{ascending:false}).limit(100);
+  if (error) throw error;
+  return section('AVONTURIERSBORD','De avonturenprikkel','Een wekelijkse dosis inspiratie, praktische kennis en goesting om eropuit te trekken.') +
+    `<div class="hero" style="margin:14px 0 20px;background:linear-gradient(120deg,#20382b,#607653);padding:24px"><div class="eyebrow">KLEINE PRIKKEL. GROOT AVONTUUR.</div><h1 style="font:29px Georgia;margin:9px 0">Even wegdromen. Iets bijleren. Naar buiten.</h1><p style="line-height:1.65">Elke week een nieuw idee, een praktische tip of een verhaal uit de avontuurlijke wereld van DvA.</p></div>` +
+    ((data||[]).length ? data.map(item=>`<article class="post" id="prikkel-${item.id}">${item.image_url?`<img src="${esc(item.image_url)}" alt="" style="width:100%;max-height:340px;object-fit:cover;border-radius:9px;margin-bottom:12px">`:''}<div class="feedtop">${esc(item.category||'Avonturenprikkel')} · ${prikkelDate(item.published_at,false)}</div><h2 style="font:25px Georgia;margin:8px 0">${esc(item.title)}</h2>${item.summary?`<p style="font-weight:650;color:#5e6b5d">${esc(item.summary)}</p>`:''}<div style="white-space:pre-wrap;line-height:1.8">${linkifyText(item.content||'')}</div></article>`).join('') : `<div class="card"><p class="muted">Er zijn nog geen avonturenprikkels gepubliceerd. Kom binnenkort nog eens kijken.</p></div>`);
+}
+
+function prikkelEditorHtml(item={}) {
+  const localSchedule = item.scheduled_at ? String(item.scheduled_at).replace(' ','T').slice(0,16) : '';
+  return `<div class="calendar-admin-form"><h3>${item.id?'Avonturenprikkel bewerken':'Nieuwe avonturenprikkel'}</h3><p class="muted">Schrijf een prikkel, sla hem op als concept of plan de publicatie. De geplande tijd wordt geïnterpreteerd als lokale tijd (Europe/Brussels).</p>
+    <input type="hidden" id="prikkelEditId" value="${esc(item.id||'')}">
+    <div class="field"><label for="prikkelTitle">Titel</label><input id="prikkelTitle" maxlength="180" value="${esc(item.title||'')}" placeholder="Bijvoorbeeld: 5 plekken waar je ooit moet packraften"></div>
+    <div class="field"><label for="prikkelCategory">Rubriek</label><select id="prikkelCategory">${['Bestemming in de kijker','Avonturenkennis','De kleine uitdaging','Avonturiers aan het woord','Droom verder'].map(x=>`<option ${item.category===x?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div class="field"><label for="prikkelSummary">Korte intro</label><textarea id="prikkelSummary" rows="2" maxlength="350" placeholder="Een korte teaser voor op de startpagina...">${esc(item.summary||'')}</textarea></div>
+    <div class="field"><label for="prikkelContent">Volledige tekst</label><textarea id="prikkelContent" rows="10" placeholder="Schrijf hier de volledige avonturenprikkel...">${esc(item.content||'')}</textarea></div>
+    <div class="field"><label for="prikkelImage">Afbeeldingslink (optioneel)</label><input id="prikkelImage" type="url" value="${esc(item.image_url||'')}" placeholder="https://..."><small class="muted">Gebruik een rechtstreekse https-afbeeldingslink.</small></div>
+    <div class="field"><label for="prikkelSchedule">Publiceren op (lokale tijd)</label><input id="prikkelSchedule" type="datetime-local" value="${localSchedule}"><small class="muted">Bijvoorbeeld zondag om 20.00 uur. Je kunt meerdere prikkels vooraf inplannen.</small></div>
+    <div class="row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:14px"><button class="btn light" onclick="saveAdventurePrikkel('draft')">Bewaar als concept</button><button class="btn gold" onclick="saveAdventurePrikkel('scheduled')">Plan publicatie</button>${item.id?`<button class="btn light" onclick="resetPrikkelEditor()">Nieuwe prikkel</button>`:''}</div>
+    <div class="muted" id="prikkelEditorStatus" style="margin-top:10px"></div>
+  </div>`;
+}
+
+function resetPrikkelEditor() { render().then(()=>{ const f=document.getElementById('prikkelTitle'); if(f) f.focus(); }); }
+
+function suggestAdventurePrikkel() {
+  const idea = PRIKKEL_IDEAS[Math.floor(Math.random()*PRIKKEL_IDEAS.length)];
+  $('prikkelTitle').value=idea.title;
+  $('prikkelCategory').value=idea.category;
+  $('prikkelSummary').value=idea.summary;
+  $('prikkelContent').value=idea.body;
+  const status=$('prikkelEditorStatus');
+  if(status) status.textContent='Er is een startidee ingevuld. Pas de tekst aan met je eigen ervaring en kennis voordat je publiceert.';
+}
+
+async function saveAdventurePrikkel(status) {
+  if (!['admin','moderator'].includes(me?.role)) return alert('Geen toegang.');
+  const id=$('prikkelEditId')?.value||'';
+  const title=$('prikkelTitle')?.value.trim()||'';
+  const category=$('prikkelCategory')?.value||'Droom verder';
+  const summary=$('prikkelSummary')?.value.trim()||'';
+  const content=$('prikkelContent')?.value.trim()||'';
+  const imageUrl=$('prikkelImage')?.value.trim()||'';
+  const scheduleValue=$('prikkelSchedule')?.value||'';
+  if(!title||!content) return alert('Vul minstens een titel en volledige tekst in.');
+  if(imageUrl){try{const u=new URL(imageUrl);if(u.protocol!=='https:')throw new Error();}catch(_){return alert('Gebruik een geldige afbeeldingslink die begint met https://');}}
+  if(status==='scheduled'&&!scheduleValue) return alert('Kies eerst een datum en tijd voor de publicatie.');
+  let scheduledAt=null;
+  if(scheduleValue){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduleValue))return alert('De geplande datum is ongeldig.');scheduledAt=scheduleValue+':00';}
+  if(status==='scheduled'){const parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Brussels',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const nowLocal=parts.find(x=>x.type==='year').value+'-'+parts.find(x=>x.type==='month').value+'-'+parts.find(x=>x.type==='day').value+'T'+parts.find(x=>x.type==='hour').value+':'+parts.find(x=>x.type==='minute').value;if(scheduleValue<=nowLocal)return alert('Kies een tijdstip in de toekomst (Belgische tijd).');}
+  const payload={title,category,summary,content,image_url:imageUrl||null,status,scheduled_at:status==='scheduled'?scheduledAt:null,updated_by:me.id,updated_at:new Date().toISOString()};
+  try{
+    let result;
+    if(id) result=await sb.from('adventure_prikkels').update(payload).eq('id',id);
+    else result=await sb.from('adventure_prikkels').insert({...payload,created_by:me.id});
+    if(result.error)throw result.error;
+    alert(status==='scheduled'?'De avonturenprikkel is ingepland. BASECAMP publiceert hem automatisch op het gekozen tijdstip.':'De avonturenprikkel is als concept bewaard.');
+    await render();
+  }catch(error){alert('Opslaan mislukt: '+(error.message||error));}
+}
+
+async function editAdventurePrikkel(id) {
+  const {data,error}=await sb.from('adventure_prikkels').select('*').eq('id',id).maybeSingle();
+  if(error)return alert('Prikkel laden mislukt: '+error.message);
+  if(!data)return alert('Deze prikkel bestaat niet meer.');
+  $('main').innerHTML=section('TEAM BASECAMP','Avonturenprikkel bewerken','Pas de inhoud of publicatieplanning aan.')+prikkelEditorHtml(data);
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+async function publishAdventurePrikkelNow(id) {
+  if(!confirm('Deze avonturenprikkel nu publiceren? Alle goedgekeurde leden ontvangen een melding.'))return;
+  const {error}=await sb.rpc('publish_adventure_prikkel_now',{p_prikkel_id:id});
+  if(error)return alert('Publiceren mislukt: '+error.message);
+  alert('De avonturenprikkel is gepubliceerd.');
+  await render();
+}
+
+async function deleteAdventurePrikkel(id) {
+  if(!confirm('Deze avonturenprikkel definitief verwijderen?'))return;
+  const {error}=await sb.from('adventure_prikkels').delete().eq('id',id);
+  if(error)return alert('Verwijderen mislukt: '+error.message);
+  await render();
+}
+
+async function adminAdventurePrikkels() {
+  const {data,error}=await sb.from('adventure_prikkels').select('*').order('created_at',{ascending:false}).limit(100);
+  if(error)throw error;
+  const rows=(data||[]).map(item=>`<div class="calendar-admin-row"><div style="flex:1;min-width:0"><b>${esc(item.title)}</b><div class="muted">${esc(item.category||'')} · <span class="tag">${item.status==='published'?'Gepubliceerd':item.status==='scheduled'?'Gepland':'Concept'}</span>${item.status==='scheduled'?' · '+prikkelDate(item.scheduled_at):item.published_at?' · '+prikkelDate(item.published_at):''}</div><div class="muted">${esc(item.summary||'')}</div></div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn light" onclick="editAdventurePrikkel('${item.id}')">Bewerken</button>${item.status!=='published'?`<button class="btn gold" onclick="publishAdventurePrikkelNow('${item.id}')">Nu publiceren</button>`:''}<button class="btn light" onclick="deleteAdventurePrikkel('${item.id}')">Verwijderen</button></div></div>`).join('');
+  return `<div class="card"><div class="eyebrow">WEKELIJKSE INSPIRATIE</div><h3>Plan je avonturenprikkels vooruit</h3><p class="muted">Maak op voorhand meerdere prikkels klaar. De database publiceert ze automatisch zodra hun geplande tijd bereikt is, ook wanneer je zelf offline bent of op expeditie bent.</p><div class="row" style="justify-content:flex-start;flex-wrap:wrap"><span class="tag">Zondag 20.00 uur als vaste richtlijn</span><span class="tag">Tijdzone: België/Nederland</span><span class="tag">Automatisch archief</span></div></div>${prikkelEditorHtml()}<div class="row" style="justify-content:space-between;margin-top:22px"><h3 style="font:20px Georgia">Ingeplande en eerdere prikkels</h3><button class="btn light" onclick="suggestAdventurePrikkel()">✦ Geef me een idee</button></div><p class="muted">De ideeënknop vult een onderwerp, intro en eerste tekst in als vertrekpunt. Voeg je eigen ervaringen toe voor je de prikkel inplant.</p><div class="calendar-admin-list">${rows||'<p class="muted">Je hebt nog geen prikkels aangemaakt.</p>'}</div>`;
+}
+
 async function admin() {
   if (!['admin','moderator'].includes(me.role)) return 'Geen toegang.';
   const header = section('TEAM BASECAMP','Beheer','Een centraal overzicht van leden, reizen en community.') + adminMenu(adminSection);
 
   if (adminSection === 'calendar') return header + await adminCalendar();
+  if (adminSection === 'prikkels') return header + await adminAdventurePrikkels();
 
   if (adminSection === 'overview') {
     const [members,pending,trips,past] = await Promise.all([
