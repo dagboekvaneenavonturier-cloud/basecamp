@@ -331,7 +331,6 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
   <aside>
     <nav id="nav">
       <button data-page="home" class="active">⌂ Home</button>
-      <button data-page="inspiration">✦ Avonturenprikkel</button>
       <button data-page="community">◎ Community</button>
       <button data-page="chat">☏ Chats <span id="chatCount" class="notification-badge hidden"></span></button>
       <button data-page="discover">⌖ Ontdek reizen</button>
@@ -350,7 +349,6 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
 
 <div id="mobile" class="mobile hidden">
   <button data-page="home">⌂<br>Home</button>
-  <button data-page="inspiration">✦<br>Prikkel</button>
   <button data-page="community">◎<br>Community</button>
   <button data-page="chat">☏<br>Chats <span id="chatCountMobile" class="notification-badge hidden"></span></button>
   <button data-page="discover">⌖<br>Ontdek</button>
@@ -1031,7 +1029,7 @@ async function render() {
 
     const html =
       page === 'home' ? await home() :
-      page === 'inspiration' ? await adventurePrikkels() :
+      page === 'inspiration' ? (discoverMode='inspiration', await discover()) :
       page === 'community' ? await community() :
       page === 'challenges' ? await challengesPage() :
       page === 'discover' ? await discover() :
@@ -1551,6 +1549,12 @@ async function home() {
           <h3>Ontdek reizen</h3>
           <p class="muted">Bekijk onze packraftreizen, trekkings en expedities en vind jouw volgende avontuur.</p>
           <span class="tag">Ontdek reizen →</span>
+        </div>
+        <div class="card" onclick="discoverMode='inspiration';go('discover')" style="cursor:pointer">
+          <div style="font-size:27px">✦</div>
+          <h3>Avonturenprikkel magazine</h3>
+          <p class="muted">Laat je inspireren met verhalen, praktische tips en ideeën voor je volgende avontuur.</p>
+          <span class="tag">Lees het magazine →</span>
         </div>
         <div class="card" onclick="go('community')" style="cursor:pointer">
           <div style="font-size:27px">🏕️</div>
@@ -2323,7 +2327,7 @@ async function updateTripBookingStatus(tripId, status) {
   await render();
 }
 
-function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button></div>`; }
+function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button><button type="button" class="${active==='inspiration'?'active':''}" onclick="setDiscoverMode('inspiration')">✦ Avonturenprikkel</button></div>`; }
 
 async function discover() {
   const {data:trips,error} = await sb.from('trips')
@@ -2344,6 +2348,7 @@ async function discover() {
     preparationProfiles = Object.fromEntries((preparationRows || []).map(row => [row.trip_id,row]));
   }
 
+  if (discoverMode === 'inspiration') return section('MAGAZINE','Avonturenprikkel','Een wekelijkse dosis inspiratie, praktische kennis en goesting om eropuit te trekken.') + discoverTabs('inspiration') + await adventurePrikkels();
   if (discoverMode === 'archive') return section('HERINNERINGEN','Ontdek reizen','Bekijk het actuele aanbod en blader door eerdere avonturen.') + discoverTabs('archive') + await tripArchive(false);
   if (discoverMode === 'results' && compassResultsHtml) return compassResultsHtml;
 
