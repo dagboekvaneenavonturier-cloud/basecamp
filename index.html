@@ -3745,12 +3745,32 @@ async function chat() {
         ${selected ? `<div class="send"><input class="send-text" id="directText" placeholder="Schrijf een privébericht..." onkeydown="if(event.key==='Enter')sendDirectMessage()"><div class="send-tools"><label class="btn light" for="directImages">▧ Foto/video</label><input id="directImages" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" multiple onchange="previewChatImages('directImages','directPhotoPreviews')"><button class="btn" onclick="sendDirectMessage()">Verstuur</button></div><div id="directPhotoPreviews" class="photo-previews" style="width:100%"></div><div style="width:100%"><button type="button" class="btn light" onclick="togglePollFields('directPollFields')">📊 Poll toevoegen</button><div id="directPollFields" class="bc-poll-fields hidden"><input id="directPollQuestion" placeholder="Pollvraag"><textarea id="directPollOptions" rows="3" placeholder="Optie 1&#10;Optie 2"></textarea><small class="muted">2 tot 6 antwoordopties, elk op een nieuwe regel.</small></div></div></div>` : ''}
       </div></div>`;
     setTimeout(() => { const el = $('directMsgs'); if (el) el.scrollTop = el.scrollHeight; },0);
-    if (selected) chatChannel = sb.channel('basecamp-direct-' + selected.id)
-      .on('postgres_changes',{event:'INSERT',schema:'public',table:'direct_messages',filter:'conversation_id=eq.' + selected.id},() => { if (page === 'chat' && chatCategory === 'direct') render(); })
-      .subscribe();
-    return html;
-  }
+    if (chatChannel) {
+  sb.removeChannel(chatChannel);
+  chatChannel = null;
+}
 
+if (selected) {
+  chatChannel = sb
+    .channel('basecamp-direct-' + selected.id)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'direct_messages',
+        filter: 'conversation_id=eq.' + selected.id
+      },
+      () => {
+        if (page === 'chat' && chatCategory === 'direct') {
+          render();
+        }
+      }
+    )
+    .subscribe();
+}
+
+return html;
   const privateGroupsForView = privateGroups.filter(g => archivedGroupIds.has(g.id) === privateChatArchivedView);
   const visibleGroups = chatCategory === 'private' ? privateGroupsForView : regularGroups;
   if (!room || !visibleGroups.some(g => g.id === room)) room = visibleGroups[0]?.id || null;
