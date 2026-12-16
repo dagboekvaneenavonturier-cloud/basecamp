@@ -3734,7 +3734,7 @@ async function chat() {
     const directNames = await profilesFor(directMessages.map(m => m.sender_id));
     const directPolls = await pollsFor('direct_message',directMessages.map(m => m.id));
     const otherPerson = otherId ? people[otherId] : null;
-    const html = section('PRAAT MEE','Privéberichten','Persoonlijke gesprekken tussen jou en andere BASECAMP-leden.') + tabHtml + `<div class="chat">
+    const directHtml = section('PRAAT MEE','Privéberichten','Persoonlijke gesprekken tussen jou en andere BASECAMP-leden.') + tabHtml + `<div class="chat">
       <div class="rooms">${directConversations.map(c => {
         const uid = c.user_one_id === me.id ? c.user_two_id : c.user_one_id;
         const person = people[uid];
@@ -3770,7 +3770,8 @@ if (selected) {
     .subscribe();
 }
 
-return html;
+return directHtml;
+   }
   const privateGroupsForView = privateGroups.filter(g => archivedGroupIds.has(g.id) === privateChatArchivedView);
   const visibleGroups = chatCategory === 'private' ? privateGroupsForView : regularGroups;
   if (!room || !visibleGroups.some(g => g.id === room)) room = visibleGroups[0]?.id || null;
