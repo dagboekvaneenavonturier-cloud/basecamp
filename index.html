@@ -882,20 +882,32 @@ async function refreshAuth() {
   await openNotificationDestination();
 }
 
-// Open de bestemming van een pushmelding nadat de gebruiker is ingelogd.
+
 async function openNotificationDestination() {
   const params = new URLSearchParams(window.location.search);
+
   const tripId = params.get('openTrip');
   const microId = params.get('openMicro');
   const eventId = params.get('openEvent');
 
-  // Geen pushbestemming: normaal naar de startpagina.
-  if (!tripId && !microId && !eventId) {
+  const conversationId = params.get('openConversation');
+  const directMessageId = params.get('openDirectMessage');
+  const groupId = params.get('openGroup');
+  const messageId = params.get('openMessage');
+  const postId = params.get('openPost');
+  const commentId = params.get('openComment');
+  const discussionId = params.get('openDiscussion');
+
+  const hasDestination = [
+    tripId, microId, eventId, conversationId, directMessageId,
+    groupId, messageId, postId, commentId, discussionId
+  ].some(Boolean);
+
+  if (!hasDestination) {
     await go('home');
     return;
   }
 
-  // Parameters uit de adresbalk verwijderen, maar de bestemming eerst bewaren.
   history.replaceState(
     history.state,
     '',
@@ -903,12 +915,77 @@ async function openNotificationDestination() {
   );
 
   try {
+    // 1. PRIVÉBERICHT
+    if (conversationId) {
+      directRoom = conversationId;
+      chatCategory = 'direct';
+      await go('chat');
+
+      if (directMessageId) {
+        setTimeout(() => {
+          const element = document.getElementById('direct-message-' + directMessageId);
+          if (element) element.scrollIntoView({behavior:'smooth', block:'center'});
+        }, 400);
+      }
+      return;
+    }
+
+    // 2. GROEPSCHAT OF PRIVÉREISCHAT
+    if (groupId) {
+      const {data: group, error} = await sb
+        .from('groups')
+        .select('id,is_private')
+        .eq('id', groupId)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!group) throw new Error('Deze chatgroep bestaat niet meer.');
+
+      room = groupId;
+      chatCategory = group.is_private ? 'private' : 'regular';
+      privateChatArchivedView = false;
+
+      await go('chat');
+
+      if (messageId) {
+        setTimeout(() => {
+          const element = document.getElementById('chat-message-' + messageId);
+          if (element) element.scrollIntoView({behavior:'smooth', block:'center'});
+        }, 400);
+      }
+      return;
+    }
+
+    // 3. COMMUNITYREACTIE
+    if (postId) {
+      await go('community');
+
+      setTimeout(() => {
+        const element = document.getElementById('community-post-' + postId);
+        if (element) element.scrollIntoView({behavior:'smooth', block:'center'});
+      }, 400);
+      return;
+    }
+
+    // 4. REISDISCUSSIE
+    if (tripId && discussionId) {
+      selectedTripId = tripId;
+      await go('tripDiscussion');
+
+      setTimeout(() => {
+        const element = document.getElementById('trip-discussion-' + discussionId);
+        if (element) element.scrollIntoView({behavior:'smooth', block:'center'});
+      }, 400);
+      return;
+    }
+
+    // 5. NIEUWE REIS OF KALENDERACTIVITEIT
     let calendarId = null;
     let eventDate = null;
     let filter = 'alles';
 
     if (tripId) {
-      const { data, error } = await sb
+      const {data, error} = await sb
         .from('trips')
         .select('id,start_date')
         .eq('id', tripId)
@@ -916,13 +993,14 @@ async function openNotificationDestination() {
         .maybeSingle();
 
       if (error) throw error;
+
       if (data) {
         calendarId = 'trip-' + data.id;
         eventDate = data.start_date;
         filter = 'trip';
       }
     } else if (microId) {
-      const { data, error } = await sb
+      const {data, error} = await sb
         .from('adventure_calendar_events')
         .select('id,start_date,event_type')
         .eq('id', microId)
@@ -931,13 +1009,14 @@ async function openNotificationDestination() {
         .maybeSingle();
 
       if (error) throw error;
+
       if (data) {
         calendarId = 'event-' + data.id;
         eventDate = data.start_date;
         filter = data.event_type;
       }
     } else if (eventId) {
-      const { data, error } = await sb
+      const {data, error} = await sb
         .from('adventure_calendar_events')
         .select('id,start_date,event_type')
         .eq('id', eventId)
@@ -945,6 +1024,7 @@ async function openNotificationDestination() {
         .maybeSingle();
 
       if (error) throw error;
+
       if (data) {
         calendarId = 'event-' + data.id;
         eventDate = data.start_date;
@@ -957,38 +1037,40 @@ async function openNotificationDestination() {
       return;
     }
 
-    // Stel de juiste maand en filter in voordat de kalender wordt opgebouwd.
     if (eventDate) {
       const targetDate = new Date(eventDate + 'T12:00:00');
       const today = new Date();
+
       calendarMonthOffset =
         (targetDate.getFullYear() - today.getFullYear()) * 12 +
         (targetDate.getMonth() - today.getMonth());
     } else {
       calendarMonthOffset = 0;
     }
-    calendarFilter = filter;
 
+    calendarFilter = filter;
     await go('calendar');
 
-    // Het item staat in de maandagenda of in de lijst met komende activiteiten.
     setTimeout(() => {
       const element = document.getElementById('calendar-event-' + calendarId);
       if (element) {
-        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        element.scrollIntoView({behavior:'smooth', block:'center'});
         element.style.outline = '3px solid #66815f';
         element.style.outlineOffset = '5px';
+
         setTimeout(() => {
           element.style.outline = '';
           element.style.outlineOffset = '';
         }, 3000);
       }
     }, 350);
+
   } catch (error) {
     console.error('BASECAMP kon de pushbestemming niet openen:', error);
     await go('home');
   }
 }
+
 
 function section(k,t,s = '') {
   return `<div class="eyebrow">${esc(k)}</div>
