@@ -11,6 +11,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -322,6 +323,10 @@ button,.btn,.tabs button,.calendar-filters button{touch-action:manipulation}
     <div class="status">
       <b id="pendingTitle">Je aanvraag wacht op goedkeuring.</b>
       <p class="muted" id="pendingText">Je e-mailadres is bevestigd. Zodra het team van Dagboek van een Avonturier je aanvraag goedkeurt, krijg je toegang tot de community.</p>
+    </div>
+    <div id="reactivationActions" class="hidden" style="margin:16px 0">
+      <p id="reactivationStatus" class="muted"></p>
+      <button class="btn" id="requestReactivationBtn" type="button" onclick="requestBasecampReactivation()">Heractivatie aanvragen</button>
     </div>
     <button class="btn light" id="pendingLogout" type="button">Uitloggen</button>
   </div>
@@ -801,13 +806,36 @@ async function refreshAuth() {
   if (profile.status !== 'approved') {
     $('pendingTitle').textContent = profile.left_at ? 'Je hebt BASECAMP verlaten.' : 'Je aanvraag wacht op goedkeuring.';
     $('pendingText').textContent = profile.left_at
-      ? 'Je account is gedeactiveerd. Je eerdere bijdragen en reisgeschiedenis zijn bewaard, maar je hebt geen toegang meer tot de community. Neem contact op met het team als je opnieuw wilt deelnemen.'
+      ? 'Je account is gedeactiveerd. Je eerdere bijdragen en reisgeschiedenis zijn bewaard. Wil je opnieuw deelnemen? Vraag hieronder heractivatie aan.'
       : 'Je e-mailadres is bevestigd. Zodra het team van Dagboek van een Avonturier je aanvraag goedkeurt, krijg je toegang tot de community.';
+
+    const reactivationActions = $('reactivationActions');
+    const reactivationButton = $('requestReactivationBtn');
+    const reactivationStatus = $('reactivationStatus');
+    reactivationActions.classList.toggle('hidden', !profile.left_at);
+    reactivationButton.classList.remove('hidden');
+    reactivationButton.disabled = false;
+    reactivationButton.textContent = 'Heractivatie aanvragen';
+    reactivationStatus.textContent = '';
+
+    if (profile.left_at) {
+      const {data:requestStatus,error:statusError} = await sb.rpc('get_my_reactivation_status');
+      if (statusError) throw statusError;
+      if (requestStatus === 'pending') {
+        reactivationStatus.textContent = 'Je heractivatieaanvraag is ontvangen en wacht op beoordeling door het team.';
+        reactivationButton.classList.add('hidden');
+      } else if (requestStatus === 'rejected') {
+        reactivationStatus.textContent = 'Je vorige heractivatieaanvraag werd niet goedgekeurd. Je kunt opnieuw een aanvraag indienen.';
+        reactivationButton.textContent = 'Opnieuw heractivatie aanvragen';
+      }
+    }
+
     $('workspace').classList.add('hidden');
     $('mobile').classList.add('hidden');
     $('pending').classList.remove('hidden');
     return;
   }
+  $('reactivationActions').classList.add('hidden');
 
   $('pending').classList.add('hidden');
   $('workspace').classList.remove('hidden');
@@ -4280,6 +4308,23 @@ async function deleteBucketItem(id) {
   await render();
 }
 
+async function requestBasecampReactivation() {
+  const button = $('requestReactivationBtn');
+  if (!me?.left_at || !button) return;
+  button.disabled = true;
+  button.textContent = 'Aanvraag versturen…';
+  try {
+    const {data,error} = await sb.rpc('request_basecamp_reactivation');
+    if (error) throw error;
+    $('reactivationStatus').textContent = 'Je heractivatieaanvraag is ontvangen en wacht op beoordeling door het team.';
+    button.classList.add('hidden');
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = 'Heractivatie aanvragen';
+    alert('Je heractivatieaanvraag kon niet worden verstuurd: ' + (error.message || error));
+  }
+}
+
 async function leaveCommunity() {
   const confirmed = confirm('Wil je BASECAMP verlaten? Je account wordt gedeactiveerd en je kunt daarna niet meer inloggen op de community. Je bestaande berichten, foto’s en reisgeschiedenis blijven bewaard.');
   if (!confirmed) return;
@@ -4795,6 +4840,7 @@ function adminMenu(active) {
     ['overview','▦','Overzicht'],['activity','◷','Activiteit'],['members','♙','Leden'],['trips','⌖','Reizen'],
     ['calendar','▦','Kalender'],['prikkels','✦','Avonturenprikkels'],['community','◎','Community'],['chatgroups','☏','Chatgroepen'],['admins','⚙','Beheerders']
   ];
+  if (me.role === 'admin') items.splice(3,0,['reactivations','↻','Heractivaties']);
   return `<div class="row" style="gap:7px;flex-wrap:wrap;margin:16px 0 20px">
     ${items.map(([key,icon,label]) => `<button class="btn ${active===key?'':'light'}" onclick="setAdminSection('${key}')">${icon} ${label}</button>`).join('')}
   </div>`;
@@ -5054,12 +5100,41 @@ async function adminAdventurePrikkels() {
   return `<div class="card"><div class="eyebrow">WEKELIJKSE INSPIRATIE</div><h3>Plan je avonturenprikkels vooruit</h3><p class="muted">Maak op voorhand meerdere prikkels klaar. De database publiceert ze automatisch zodra hun geplande tijd bereikt is, ook wanneer je zelf offline bent of op expeditie bent.</p><div class="row" style="justify-content:flex-start;flex-wrap:wrap"><span class="tag">Zondag 20.00 uur als vaste richtlijn</span><span class="tag">Tijdzone: België/Nederland</span><span class="tag">Automatisch archief</span></div></div>${prikkelEditorHtml()}<div class="row" style="justify-content:space-between;margin-top:22px"><h3 style="font:20px Georgia">Ingeplande en eerdere prikkels</h3><button class="btn light" onclick="suggestAdventurePrikkel()">✦ Geef me een idee</button></div><p class="muted">De ideeënknop vult een onderwerp, intro en eerste tekst in als vertrekpunt. Voeg je eigen ervaringen toe voor je de prikkel inplant.</p><div class="calendar-admin-list">${rows||'<p class="muted">Je hebt nog geen prikkels aangemaakt.</p>'}</div>`;
 }
 
+async function reviewBasecampReactivation(userId, action) {
+  if (me?.role !== 'admin') return alert('Alleen actieve beheerders kunnen dit uitvoeren.');
+  const approving = action === 'approve';
+  const question = approving
+    ? 'Deze persoon opnieuw toegang geven tot BASECAMP?'
+    : 'Deze heractivatieaanvraag weigeren?';
+  if (!confirm(question)) return;
+  try {
+    const functionName = approving ? 'admin_approve_reactivation' : 'admin_reject_reactivation';
+    const {error} = await sb.rpc(functionName,{p_user_id:userId});
+    if (error) throw error;
+    alert(approving ? 'De heractivatie is goedgekeurd. Het lid kan opnieuw inloggen.' : 'De heractivatieaanvraag is geweigerd.');
+    await render();
+  } catch (error) {
+    alert('De aanvraag kon niet worden verwerkt: ' + (error.message || error));
+  }
+}
+
 async function admin() {
   if (!['admin','moderator'].includes(me.role)) return 'Geen toegang.';
   const header = section('TEAM BASECAMP','Beheer','Een centraal overzicht van leden, reizen en community.') + adminMenu(adminSection);
 
   if (adminSection === 'calendar') return header + await adminCalendar();
   if (adminSection === 'prikkels') return header + await adminAdventurePrikkels();
+
+  if (adminSection === 'reactivations') {
+    if (me.role !== 'admin') return header + '<div class="card">Alleen actieve beheerders kunnen heractivatieaanvragen beoordelen.</div>';
+    const {data:requests,error} = await sb.rpc('admin_get_reactivation_requests');
+    if (error) throw error;
+    const rows = requests || [];
+    return header + `<div class="card"><h3>Openstaande heractivatieaanvragen <span class="tag">${rows.length}</span></h3>
+      <p class="muted">Deze voormalige leden hebben opnieuw toegang tot BASECAMP aangevraagd. Goedkeuren herstelt hun toegang en bewaart hun bestaande bijdragen en reisgeschiedenis.</p>
+      ${rows.map(item=>`<div class="row" style="justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:190px"><b>${esc(item.display_name||'Voormalig lid')}</b><div class="muted">${esc(item.email||'')} · Aangevraagd op ${item.requested_at?new Date(item.requested_at).toLocaleString('nl-BE',{dateStyle:'medium',timeStyle:'short'}):'onbekende datum'}</div></div><div class="row" style="gap:7px;flex-wrap:wrap"><button class="btn" onclick="reviewBasecampReactivation('${item.user_id}','approve')">Goedkeuren</button><button class="btn light" onclick="reviewBasecampReactivation('${item.user_id}','reject')">Weigeren</button></div></div>`).join('') || '<p class="muted">Er zijn momenteel geen openstaande heractivatieaanvragen.</p>'}
+      <button class="btn light" style="margin-top:12px" onclick="setAdminSection('reactivations')">Vernieuwen</button></div>`;
+  }
 
   if (adminSection === 'overview') {
     const [members,pending,trips,past] = await Promise.all([
