@@ -632,47 +632,81 @@ function requireClient() {
   return sb;
 }
 
+
 async function signUp() {
-  try { requireClient(); } catch (e) { notice(e.message, 'error'); return; }
+  try {
+    requireClient();
+  } catch (e) {
+    notice(e.message, 'error');
+    return;
+  }
+
   const name = $('regName').value.trim();
   const email = $('regEmail').value.trim().toLowerCase();
   const password = $('regPass').value;
   const interest = $('interest').value;
 
   if (!name || !email || password.length < 8) {
-    return notice('Vul alle velden in. Gebruik minstens 8 tekens voor je wachtwoord.', 'error');
+    return notice(
+      'Vul alle velden in. Gebruik minstens 8 tekens voor je wachtwoord.',
+      'error'
+    );
   }
 
   $('regBtn').disabled = true;
 
   try {
-    const {data,error} = await sb.auth.signUp({
+    const { data, error } = await sb.auth.signUp({
       email,
       password,
       options: {
-        data: {display_name:name, interest},
+        data: {
+          display_name: name,
+          interest
+        },
         emailRedirectTo: location.origin + location.pathname
       }
     });
 
     if (error) throw error;
 
-    // Vul het loginveld alvast in, zodat de bevestigingsmail eenvoudig opnieuw kan worden verstuurd.
+    // Controleer of dit e-mailadres al aan een account gekoppeld is.
+    if (
+      data.user &&
+      Array.isArray(data.user.identities) &&
+      data.user.identities.length === 0
+    ) {
+      $('email').value = email;
+      $('pass').value = '';
+      authTab(false);
+
+      notice(
+        'Dit e-mailadres is al gekoppeld aan een BASECAMP-account. Je hoeft geen nieuw account aan te maken. Log hieronder in met je bestaande wachtwoord. Heb je BASECAMP eerder verlaten? Dan kun je na het inloggen een heractivatie aanvragen.',
+        'success'
+      );
+
+      return;
+    }
+
+    // Normale registratie voor nieuwe gebruikers.
     $('email').value = email;
     $('pass').value = '';
     authTab(false);
+
     notice(
       data.session
         ? 'Je registratie is ontvangen. Controleer je mailbox en volg de bevestigingslink als die gevraagd wordt. Je aanvraag wordt daarna volgens de normale procedure behandeld.'
         : 'Je bent bijna binnen! We hebben een bevestigingsmail gestuurd naar ' + email + '. Open die mail en klik op “Bevestig mijn e-mailadres”. Controleer ook je spam- of reclamefolder. Geen mail ontvangen? Je e-mailadres staat al ingevuld: klik hieronder op “Bevestigingsmail opnieuw versturen”. Na bevestiging kun je inloggen; je aanvraag wordt daarna volgens de normale procedure behandeld.',
       'success'
     );
+
   } catch (e) {
     notice(e.message || 'Registreren is niet gelukt.', 'error');
   } finally {
     $('regBtn').disabled = false;
   }
 }
+
 
 async function resendConfirmationEmail() {
   try { requireClient(); } catch (e) { notice(e.message, 'error'); return; }
