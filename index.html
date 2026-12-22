@@ -5382,8 +5382,15 @@ async function admin() {
   }
 
   if (adminSection === 'chatgroups') {
-    const {data:groups,error} = await sb.from('groups').select('id,name,description,created_at,is_private,trip_id').order('name');
+    const {data:allGroups,error} = await sb.from('groups').select('id,name,description,created_at,is_private,trip_id').order('name');
     if (error) throw error;
+    // Privéreischats die deze beheerder zelf heeft gearchiveerd, verbergen we ook in beheer.
+    // Archivering blijft persoonlijk: andere beheerders en leden behouden hun eigen chatweergave.
+    const {data:adminArchivedRows,error:adminArchivedError} = await sb.from('group_chat_archives')
+      .select('group_id').eq('user_id',me.id);
+    if (adminArchivedError) throw adminArchivedError;
+    const adminArchivedGroupIds = new Set((adminArchivedRows || []).map(x => x.group_id));
+    const groups = (allGroups || []).filter(g => !g.is_private || !adminArchivedGroupIds.has(g.id));
     const {data:counts,error:countError} = await sb.from('group_members').select('group_id,user_id');
     if (countError) throw countError;
     const groupMemberIds=[...new Set((counts||[]).map(x=>x.user_id).filter(Boolean))];
@@ -5399,7 +5406,7 @@ async function admin() {
       <label for="newGroupDescription" style="display:block;margin-top:10px">Korte beschrijving</label><textarea id="newGroupDescription" maxlength="300" rows="3" placeholder="Waarover gaat deze groep?"></textarea>
       <button class="btn" style="margin-top:10px" onclick="createChatGroup()">Chatgroep aanmaken</button>
     </div>
-    <div class="card"><h3>Bestaande chatgroepen (${groups.length})</h3>
+    <div class="card"><h3>Actieve chatgroepen (${groups.length})</h3><p class="muted">Privéreischats die je zelf hebt gearchiveerd, worden hier verborgen. Je vindt ze terug via Chat → Gearchiveerd.</p>
       ${(groups || []).map(g => `<div class="row" style="justify-content:space-between;gap:10px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${esc(g.name)}${g.is_private ? ' · 🔒 Privéreischat' : ''}</b><div class="muted">${esc(g.description || 'Geen beschrijving')} · ${(memberCounts[g.id] || 0)} leden${g.is_private ? ' · Automatisch gekoppeld aan reis' : ''}</div><details style="margin-top:8px"><summary>Bekijk leden (${memberCounts[g.id]||0})</summary><div class="trip-member-list">${(memberLists[g.id]||[]).map(p=>memberLink(p.id,p)).join('')||'<p class="muted">Geen actieve leden.</p>'}</div></details></div>${g.is_private ? '<span class="tag">Automatisch beheerd</span>' : `<button class="btn light" onclick="deleteChatGroup('${g.id}')">Groep verwijderen</button>`}</div>`).join('') || '<p class="muted">Er zijn nog geen chatgroepen.</p>'}
     </div>`;
   }
