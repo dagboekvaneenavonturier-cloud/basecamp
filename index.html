@@ -5380,15 +5380,17 @@ async function admin() {
   }
 
   if (adminSection === 'overview') {
-    const [members,pending,trips,past,tripRows,discussionRows] = await Promise.all([
+    const [members,pending,trips,past,tripRows,discussionRows,tripInterestRows,eventRows] = await Promise.all([
       sb.from('profiles').select('id',{count:'exact',head:true}).eq('status','approved'),
       sb.from('profiles').select('id',{count:'exact',head:true}).eq('status','pending'),
       sb.from('trips').select('id',{count:'exact',head:true}).eq('status','published'),
       sb.from('trips').select('id',{count:'exact',head:true}).eq('status','completed'),
       sb.from('trips').select('id,title,destination').eq('status','published'),
-      sb.from('trip_discussions').select('id,trip_id,user_id,content,created_at').order('created_at',{ascending:false}).limit(500)
+      sb.from('trip_discussions').select('id,trip_id,user_id,content,created_at').order('created_at',{ascending:false}).limit(500),
+      sb.from('trip_interests').select('trip_id,user_id,created_at').order('created_at',{ascending:false}),
+      sb.from('adventure_calendar_events').select('id,title,event_type,start_date,end_date,start_time,location,status,signup_enabled').eq('status','published').gte('start_date',localDateISO()).in('event_type',['micro_avontuur','community']).order('start_date',{ascending:true})
     ]);
-    for (const r of [members,pending,trips,past,tripRows,discussionRows]) if (r.error) throw r.error;
+    for (const r of [members,pending,trips,past,tripRows,discussionRows,tripInterestRows,eventRows]) if (r.error) throw r.error;
 
     // Reisgesprekken zijn een doorlopende berichtenstroom per reis, geen aparte threads.
     // Daarom tonen we een reis als actiepunt wanneer het meest recente bericht daar van een lid komt.
@@ -5423,6 +5425,52 @@ async function admin() {
       </article>`;
     }).join('') : '<p class="muted">Er zijn momenteel geen reisgesprekken waarvan het laatste bericht afkomstig is van een lid.</p>';
 
+    // Activiteitenopvolging: communityactiviteiten gebruiken de algemene kalenderinschrijvingen;
+    // micro-avonturen gebruiken hun eigen deelnemers- en interessetabellen.
+    const upcomingEvents = eventRows.data || [];
+    const eventIds = upcomingEvents.map(e=>e.id);
+    let calendarRegistrations = [], microParticipants = [], microInterests = [];
+    if (eventIds.length) {
+      const [calendarResult,microParticipantResult,microInterestResult] = await Promise.all([
+        sb.from('calendar_event_registrations').select('event_id,user_id,created_at').in('event_id',eventIds).order('created_at',{ascending:true}),
+        sb.from('micro_adventure_participants').select('event_id,user_id').in('event_id',eventIds),
+        sb.from('micro_adventure_interests').select('event_id,user_id').in('event_id',eventIds)
+      ]);
+      for (const r of [calendarResult,microParticipantResult,microInterestResult]) if (r.error) throw r.error;
+      calendarRegistrations = calendarResult.data || [];
+      microParticipants = microParticipantResult.data || [];
+      microInterests = microInterestResult.data || [];
+    }
+    const activityMemberIds = [
+      ...calendarRegistrations.map(x=>x.user_id),
+      ...microParticipants.map(x=>x.user_id),
+      ...microInterests.map(x=>x.user_id)
+    ];
+    const activityPeople = await profilesFor(activityMemberIds);
+    const activePerson = userId => activityPeople[userId]?.status === 'approved';
+    const eventRowsHtml = upcomingEvents.map(event=>{
+      const isMicro = event.event_type === 'micro_avontuur';
+      const registered = (isMicro ? microParticipants : calendarRegistrations).filter(x=>x.event_id===event.id && activePerson(x.user_id));
+      const interested = isMicro ? microInterests.filter(x=>x.event_id===event.id && activePerson(x.user_id)) : [];
+      const label = isMicro ? 'Micro-avontuur' : 'Communityactiviteit';
+      const date = event.start_date ? new Date(event.start_date+'T12:00:00').toLocaleDateString('nl-BE',{day:'numeric',month:'short',year:'numeric'}) : 'Datum volgt';
+      const peopleHtml = registered.length ? registered.map(x=>memberLink(x.user_id,activityPeople[x.user_id])).join('') : '<p class="muted">Nog geen inschrijvingen.</p>';
+      const interestHtml = interested.length ? `<div style="margin-top:8px"><b>Geïnteresseerd (${interested.length})</b><div class="trip-member-list">${interested.map(x=>memberLink(x.user_id,activityPeople[x.user_id])).join('')}</div></div>` : '';
+      return `<article style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${esc(event.title)}</b><div class="muted">${label} · ${date}${event.location?' · '+esc(event.location):''}</div></div><span class="tag">${registered.length} ingeschreven${interested.length?` · ${interested.length} geïnteresseerd`:''}</span></div><details style="margin-top:8px"><summary>Bekijk deelnemers en geïnteresseerden</summary><div style="padding:8px 0"><b>Ingeschreven (${registered.length})</b><div class="trip-member-list">${peopleHtml}</div>${interestHtml}</div></details></article>`;
+    }).join('') || '<p class="muted">Er zijn momenteel geen toekomstige communityactiviteiten of micro-avonturen gepubliceerd.</p>';
+
+    // Reisinteresse: toon alleen actieve, goedgekeurde leden en gepubliceerde reizen.
+    const allTripInterests = tripInterestRows.data || [];
+    const interestUserIds = [...new Set(allTripInterests.map(x=>x.user_id).filter(Boolean))];
+    const interestPeople = await profilesFor(interestUserIds);
+    const currentTripInterests = allTripInterests.filter(x=>publishedTripMap[x.trip_id] && interestPeople[x.user_id]?.status==='approved');
+    const interestCounts = {};
+    currentTripInterests.forEach(x=>{interestCounts[x.trip_id]=(interestCounts[x.trip_id]||0)+1;});
+    const popularTrips = Object.entries(interestCounts).map(([id,count])=>({trip:publishedTripMap[id],count})).filter(x=>x.trip).sort((a,b)=>b.count-a.count).slice(0,6);
+    const popularTripsHtml = popularTrips.length ? popularTrips.map((item,index)=>`<div style="padding:9px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between;gap:8px"><b>${index+1}. ${esc(item.trip.title)}</b><b>${item.count} ${item.count===1?'interesse':'interesses'}</b></div><div class="muted">${esc(item.trip.destination||'')}</div></div>`).join('') : '<p class="muted">Er zijn nog geen reisinteresses bij gepubliceerde reizen.</p>';
+    const recentTripInterests = currentTripInterests.slice().sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,8);
+    const recentTripInterestHtml = recentTripInterests.length ? recentTripInterests.map(item=>`<div class="row" style="justify-content:space-between;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:170px"><b>${esc(interestPeople[item.user_id]?.display_name||'Lid')}</b><div class="muted">${esc(publishedTripMap[item.trip_id]?.title||'Reis')} · ${fmtDiscussionDate(item.created_at)}</div></div><button class="btn light" onclick="startDirectChat('${item.user_id}')">Contacteer</button></div>`).join('') : '<p class="muted">Er zijn nog geen recente interesses.</p>';
+
     return header + `<div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px">
       ${[['Leden',members.count||0,'members'],['Wachtende aanvragen',pending.count||0,'members'],['Gepubliceerde reizen',trips.count||0,'trips'],['Afgelopen reizen',past.count||0,'trips']].map(([label,count,target])=>`<button class="card" style="text-align:left;cursor:pointer" onclick="setAdminSection('${target}')"><div class="muted">${label}</div><div style="font-size:30px;font-weight:700;margin-top:5px">${count}</div><span class="muted">Bekijk overzicht →</span></button>`).join('')}
     </div>
@@ -5430,6 +5478,11 @@ async function admin() {
       <p class="muted">Reizen waarvan het meest recente bericht in ‘Vragen en gesprek’ door een lid is geplaatst. Controleer of een antwoord van het team nodig is.</p>
       ${discussionActions}
       <button class="btn light" style="margin-top:10px" onclick="setAdminSection('trips')">Alle reizen bekijken</button>
+    </div>
+    <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Communitywalks en micro-avonturen</h3><span class="tag">${upcomingEvents.length} gepland</span></div><p class="muted">Volg inschrijvingen en bekijk wie interesse heeft in toekomstige activiteiten.</p>${eventRowsHtml}<button class="btn light" style="margin-top:10px" onclick="setAdminSection('calendar')">Kalenderbeheer openen</button></div>
+    <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:14px">
+      <div class="card"><h3>Populairste reizen</h3><p class="muted">Op basis van actieve interesse van goedgekeurde leden bij gepubliceerde reizen.</p>${popularTripsHtml}<button class="btn light" style="margin-top:10px" onclick="setAdminSection('trips')">Reizen beheren</button></div>
+      <div class="card"><h3>Recente reisinteresse</h3><p class="muted">Leden die recent interesse toonden. Interesse is geen boeking.</p>${recentTripInterestHtml}</div>
     </div>
     <div class="card" style="margin-top:14px"><h3>Snel naar</h3><p class="muted">Gebruik de onderdelen hierboven om leden te beheren, reizen op te volgen of teamupdates te plaatsen.</p>
     <button class="btn" onclick="setAdminSection('activity')">Bekijk recente activiteit</button> <button class="btn light" onclick="setAdminSection('members')">Leden beheren</button> <button class="btn light" onclick="setAdminSection('trips')">Reizen beheren</button></div>`;
