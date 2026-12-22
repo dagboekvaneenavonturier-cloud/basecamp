@@ -12,6 +12,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -1531,7 +1532,7 @@ async function postsHtml() {
 
       <button onclick="toggleLike('${p.id}',${liked})">
         ${liked ? '♥' : '♡'} ${count} vind-ik-leuks
-      </button>
+      </button>${count ? `<button class="btn light" style="padding:5px 9px;font-size:11px" onclick="showPostLikes('${p.id}')">Wie?</button>` : ''}
 
       <button onclick="addComment('${p.id}')">
         ▢ ${postComments.length} reacties
@@ -2156,6 +2157,22 @@ async function toggleLike(post_id, liked) {
   else await render();
 }
 
+async function showPostLikes(postId) {
+  try {
+    const {data:likes,error}=await sb.from('likes').select('user_id').eq('post_id',postId);
+    if(error) throw error;
+    const ids=[...new Set((likes||[]).map(x=>x.user_id).filter(Boolean))];
+    const people=await profilesFor(ids);
+    const sorted=ids.map(id=>people[id]).filter(p=>p && p.status==='approved' && !p.left_at)
+      .sort((a,b)=>String(a.display_name||'').localeCompare(String(b.display_name||''),'nl'));
+    const backdrop=document.createElement('div');backdrop.className='bc-confirm-backdrop';
+    const panel=document.createElement('div');panel.className='bc-confirm';
+    panel.innerHTML=`<h3>Vind-ik-leuks</h3><div style="max-height:55vh;overflow:auto;text-align:left">${sorted.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${esc(p.display_name||'Avonturier')}</b></div>`).join('')||'<p class="muted">Nog geen likes.</p>'}</div><div class="bc-confirm-actions"><button class="btn" data-close>Sluiten</button></div>`;
+    backdrop.appendChild(panel);document.body.appendChild(backdrop);
+    const close=()=>backdrop.remove();panel.querySelector('[data-close]').onclick=close;backdrop.onclick=e=>{if(e.target===backdrop)close();};
+  } catch(error) { alert('De lijst met likes kon niet worden opgehaald: '+(error.message||error)); }
+}
+
 async function addComment(post_id) {
   const content = await basecampTextModal('Reageer op dit bericht','Deel je reactie met de community.');
   if (!content) return;
@@ -2509,6 +2526,8 @@ async function discover() {
   if (interestError) throw interestError;
   const {data:participantRows,error:participantError} = await sb.from('trip_participants').select('trip_id,user_id').in('trip_id',(trips || []).map(t => t.id));
   if (participantError) throw participantError;
+  const {data:externalRows,error:externalError} = await sb.from('trip_external_participants').select('id,trip_id,display_name').in('trip_id',(trips || []).map(t => t.id));
+  if (externalError) throw externalError;
   const memberNames = await profilesFor([...(interests || []).map(x => x.user_id),...(participantRows || []).map(x => x.user_id)]);
   // Toon op Ontdek alleen reisinteresses van actieve, goedgekeurde leden.
   // De oorspronkelijke rijen in trip_interests blijven behouden voor historiek en beheer.
@@ -2528,8 +2547,8 @@ async function discover() {
         <button class="btn ${interested ? 'light' : ''}" onclick="toggleTripInterest('${t.id}',${interested})">${interested ? '✓ Je hebt interesse getoond' : 'Ik heb interesse'}</button>
         <button class="btn light" onclick="openTripDiscussion('${t.id}')">Vragen & gesprek →</button>
         <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px"><b>Wie gaat er mee?</b>
-          <div class="muted" style="margin:5px 0">${(participantRows || []).filter(x => x.trip_id === t.id).length} bevestigde deelnemers</div>
-          <div class="trip-member-list">${(participantRows || []).filter(x => x.trip_id === t.id).map(x => memberLink(x.user_id, memberNames[x.user_id])).join('') || '<p class="muted">De deelnemers worden bekendgemaakt zodra ze bevestigd zijn.</p>'}</div>
+          <div class="muted" style="margin:5px 0">${(participantRows || []).filter(x => x.trip_id === t.id).length + (externalRows || []).filter(x => x.trip_id === t.id).length} bevestigde deelnemers</div>
+          <div class="trip-member-list">${(participantRows || []).filter(x => x.trip_id === t.id).map(x => memberLink(x.user_id, memberNames[x.user_id])).join('')}${(externalRows || []).filter(x => x.trip_id === t.id).map(x => `<div class="profile-member-link" style="padding:7px 10px">${avatarMarkup(null,x.display_name)}<span>${esc(x.display_name)} <small class="muted">· externe deelnemer</small></span></div>`).join('') || (!(participantRows || []).some(x => x.trip_id === t.id) ? '<p class="muted">De deelnemers worden bekendgemaakt zodra ze bevestigd zijn.</p>' : '')}</div>
           <div class="muted" style="margin-top:8px">${activeInterests.filter(x => x.trip_id === t.id).length} leden hebben interesse</div>
           <div class="trip-member-list">${activeInterests.filter(x => x.trip_id === t.id).map(x => memberLink(x.user_id, memberNames[x.user_id])).join('')}</div>
         </div>
@@ -5365,10 +5384,15 @@ async function admin() {
   if (adminSection === 'chatgroups') {
     const {data:groups,error} = await sb.from('groups').select('id,name,description,created_at,is_private,trip_id').order('name');
     if (error) throw error;
-    const {data:counts,error:countError} = await sb.from('group_members').select('group_id');
+    const {data:counts,error:countError} = await sb.from('group_members').select('group_id,user_id');
     if (countError) throw countError;
+    const groupMemberIds=[...new Set((counts||[]).map(x=>x.user_id).filter(Boolean))];
+    const groupPeople=await profilesFor(groupMemberIds);
     const memberCounts = {};
-    (counts || []).forEach(x => { memberCounts[x.group_id] = (memberCounts[x.group_id] || 0) + 1; });
+    (counts || []).forEach(x => { if(groupPeople[x.user_id]?.status==='approved' && !groupPeople[x.user_id]?.left_at) memberCounts[x.group_id] = (memberCounts[x.group_id] || 0) + 1; });
+    const memberLists={};
+    (counts||[]).forEach(x=>{const p=groupPeople[x.user_id];if(p && p.status==='approved' && !p.left_at)(memberLists[x.group_id] ||= []).push(p);});
+    Object.values(memberLists).forEach(list=>list.sort((a,b)=>String(a.display_name||'').localeCompare(String(b.display_name||''),'nl')));
     return header + `<div class="card"><h3>Nieuwe chatgroep</h3>
       <p class="muted">Maak een nieuwe plek waar leden rond een onderwerp kunnen praten.</p>
       <label for="newGroupName">Naam van de groep</label><input id="newGroupName" maxlength="80" placeholder="Bijv. Packraften in Scandinavië">
@@ -5376,7 +5400,7 @@ async function admin() {
       <button class="btn" style="margin-top:10px" onclick="createChatGroup()">Chatgroep aanmaken</button>
     </div>
     <div class="card"><h3>Bestaande chatgroepen (${groups.length})</h3>
-      ${(groups || []).map(g => `<div class="row" style="justify-content:space-between;gap:10px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${esc(g.name)}${g.is_private ? ' · 🔒 Privéreischat' : ''}</b><div class="muted">${esc(g.description || 'Geen beschrijving')} · ${(memberCounts[g.id] || 0)} leden${g.is_private ? ' · Automatisch gekoppeld aan reis' : ''}</div></div>${g.is_private ? '<span class="tag">Automatisch beheerd</span>' : `<button class="btn light" onclick="deleteChatGroup('${g.id}')">Groep verwijderen</button>`}</div>`).join('') || '<p class="muted">Er zijn nog geen chatgroepen.</p>'}
+      ${(groups || []).map(g => `<div class="row" style="justify-content:space-between;gap:10px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${esc(g.name)}${g.is_private ? ' · 🔒 Privéreischat' : ''}</b><div class="muted">${esc(g.description || 'Geen beschrijving')} · ${(memberCounts[g.id] || 0)} leden${g.is_private ? ' · Automatisch gekoppeld aan reis' : ''}</div><details style="margin-top:8px"><summary>Bekijk leden (${memberCounts[g.id]||0})</summary><div class="trip-member-list">${(memberLists[g.id]||[]).map(p=>memberLink(p.id,p)).join('')||'<p class="muted">Geen actieve leden.</p>'}</div></details></div>${g.is_private ? '<span class="tag">Automatisch beheerd</span>' : `<button class="btn light" onclick="deleteChatGroup('${g.id}')">Groep verwijderen</button>`}</div>`).join('') || '<p class="muted">Er zijn nog geen chatgroepen.</p>'}
     </div>`;
   }
 
@@ -5397,6 +5421,8 @@ async function admin() {
     if (interestError) throw interestError;
     const {data:participants,error:participantError} = await sb.from('trip_participants').select('id,trip_id,user_id,confirmed_at');
     if (participantError) throw participantError;
+    const {data:externalParticipants,error:externalParticipantError} = await sb.from('trip_external_participants').select('id,trip_id,display_name,created_at');
+    if (externalParticipantError) throw externalParticipantError;
     const names = await profilesFor([...(interests||[]).map(i=>i.user_id),...(participants||[]).map(i=>i.user_id)]);
     const compassResult = await sb.from('adventure_compass_profiles').select('*');
     if (compassResult.error) throw compassResult.error;
@@ -5446,8 +5472,10 @@ async function admin() {
       </div></details>
       ${people.length?`<div style="display:grid;gap:7px">${people.map(i=>`<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">${memberLink(i.user_id,names[i.user_id])}<button class="btn light" onclick="startDirectChat('${i.user_id}')">Stuur privébericht</button></div>`).join('')}</div>`:'<p class="muted">Nog niemand heeft interesse getoond.</p>'}
       <details style="margin:10px 0"><summary>Reisupdate versturen naar geïnteresseerden</summary><div style="padding:10px;background:#f7f6f1;border-radius:9px;margin-top:8px"><p class="muted">De update wordt als melding verstuurd naar actieve geïnteresseerden die nog geen bevestigde deelnemer zijn.</p><label for="trip-update-title-${t.id}">Titel van de update</label><input id="trip-update-title-${t.id}" maxlength="100" placeholder="Bijv. Nieuwe vertrekdatum bekend"><label for="trip-update-message-${t.id}" style="margin-top:8px">Bericht</label><textarea id="trip-update-message-${t.id}" rows="4" maxlength="2000" placeholder="Vertel wat er nieuw is..."></textarea><button class="btn" style="margin-top:8px" onclick="sendTripUpdate('${t.id}')">Verstuur reisupdate</button></div></details>
-      <details><summary>Deelnemers en patch beheren</summary><div style="padding:10px;background:#f7f6f1;border-radius:9px;margin-top:8px">${confirmed.map(x=>`<div class="row" style="padding:5px 0;justify-content:space-between">${memberLink(x.user_id,names[x.user_id])}<button class="btn light" onclick="removeTripParticipant('${x.id}')">Verwijderen</button></div>`).join('')||'<p class="muted">Nog geen bevestigde deelnemers.</p>'}
+      <details><summary>Deelnemers en patch beheren</summary><div style="padding:10px;background:#f7f6f1;border-radius:9px;margin-top:8px"><b>BASECAMP-leden</b>${confirmed.map(x=>`<div class="row" style="padding:5px 0;justify-content:space-between">${memberLink(x.user_id,names[x.user_id])}<button class="btn light" onclick="removeTripParticipant('${x.id}')">Verwijderen</button></div>`).join('')||'<p class="muted">Nog geen bevestigde BASECAMP-deelnemers.</p>'}
       <div class="field"><label>Deelnemer bevestigen</label><select id="participant-${t.id}"><option value="">Kies een lid...</option>${memberOptions}</select></div><button class="btn" onclick="confirmTripParticipant('${t.id}')">Deelname bevestigen</button>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><b>Externe deelnemers (geen BASECAMP-account)</b>${(externalParticipants||[]).filter(x=>x.trip_id===t.id).map(x=>`<div class="row" style="padding:5px 0;justify-content:space-between;gap:8px"><span><b>${esc(x.display_name)}</b></span><button class="btn light" onclick="removeExternalTripParticipant('${x.id}')">Verwijderen</button></div>`).join('')||'<p class="muted">Nog geen externe deelnemers.</p>'}
+      <div class="field"><label>Naam externe deelnemer</label><input id="external-name-${t.id}" maxlength="120" placeholder="Voor- en achternaam"></div><button class="btn" onclick="addExternalTripParticipant('${t.id}')">Externe deelnemer toevoegen</button>
       <div class="field" style="margin-top:12px"><label>Patchafbeelding</label>${t.patch_image_url?`<img src="${esc(t.patch_image_url)}" alt="Huidige patch" style="width:100px;height:100px;object-fit:contain">`:''}<input id="patch-${t.id}" type="file" accept="image/png,image/jpeg,image/webp"><button class="btn light" onclick="uploadTripPatch('${t.id}')">Patch uploaden</button></div></div></details>
       ${compassEditor}
       <details style="margin-top:12px"><summary>Persoonlijke reisomgeving beheren</summary>
@@ -5682,6 +5710,23 @@ async function confirmTripParticipant(tripId) {
   const {error:syncError}=await sb.rpc('admin_sync_trip_chat_members',{p_trip_id:tripId});
   if(syncError) return alert('Deelname is bevestigd, maar de privéreischat kon niet worden bijgewerkt: '+syncError.message);
   alert('Deelname bevestigd. De patch verschijnt op het profiel zodra er een patchafbeelding is toegevoegd.');
+  await render();
+}
+
+async function addExternalTripParticipant(tripId) {
+  if(!['admin','moderator'].includes(me?.role)) return alert('Geen toegang.');
+  const name=($('external-name-'+tripId)?.value||'').trim();
+  if(!name) return alert('Vul de naam van de deelnemer in.');
+  const {error}=await sb.from('trip_external_participants').insert({trip_id:tripId,display_name:name,created_by:me.id});
+  if(error) return alert('Externe deelnemer toevoegen mislukt: '+error.message);
+  await render();
+}
+
+async function removeExternalTripParticipant(id) {
+  if(!['admin','moderator'].includes(me?.role)) return alert('Geen toegang.');
+  if(!confirm('Wil je deze externe deelnemer van de reis verwijderen?')) return;
+  const {error}=await sb.from('trip_external_participants').delete().eq('id',id);
+  if(error) return alert('Externe deelnemer verwijderen mislukt: '+error.message);
   await render();
 }
 
