@@ -506,6 +506,7 @@ let adminTripTab = 'upcoming';
 let adminMemberPage = 0;
 let adminMemberSearch = '';
 let notificationRefreshTimer = null;
+let notificationFilter = 'alles';
 const $ = id => document.getElementById(id);
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
@@ -1194,6 +1195,11 @@ async function render() {
       'Niet gevonden.';
 
     $('main').innerHTML = html;
+    if (page === 'notifications' && notificationFilter !== 'alles') {
+      document.querySelectorAll('[data-notification-category]').forEach(node => {
+        node.style.display = node.dataset.notificationCategory === notificationFilter ? '' : 'none';
+      });
+    }
     await updateNotificationBadge();
     await updateChatBadge();
   } catch (e) {
@@ -1209,7 +1215,8 @@ async function unreadNotificationsCount() {
     tripUpdateResult,
     microSignupResult,
     calendarUpdateResult,
-    prikkelResult
+    prikkelResult,
+    likeResult
   ] = await Promise.all([
     sb.from('trip_discussion_notifications')
       .select('id', {count:'exact', head:true})
@@ -1249,6 +1256,11 @@ async function unreadNotificationsCount() {
     sb.from('adventure_prikkel_notifications')
       .select('id', {count:'exact', head:true})
       .eq('recipient_id', me.id)
+      .is('read_at', null),
+
+    sb.from('post_like_notifications')
+      .select('id', {count:'exact', head:true})
+      .eq('recipient_id', me.id)
       .is('read_at', null)
   ]);
 
@@ -1260,6 +1272,7 @@ async function unreadNotificationsCount() {
   if (microSignupResult.error) throw microSignupResult.error;
   if (calendarUpdateResult.error) throw calendarUpdateResult.error;
   if (prikkelResult.error) throw prikkelResult.error;
+  if (likeResult.error) throw likeResult.error;
 
   return (tripResult.count || 0) +
     (postResult.count || 0) +
@@ -1268,7 +1281,8 @@ async function unreadNotificationsCount() {
     (tripUpdateResult.count || 0) +
     (microSignupResult.count || 0) +
     (calendarUpdateResult.count || 0) +
-    (prikkelResult.count || 0);
+    (prikkelResult.count || 0) +
+    (likeResult.count || 0);
 }
 
 function communityRank(patchCount) {
@@ -1516,7 +1530,7 @@ async function postsHtml() {
     const count = likes.filter(l => l.post_id === p.id).length;
     const liked = likes.some(l => l.post_id === p.id && l.user_id === me.id);
 
-    return `<article class="post">
+    return `<article class="post" id="post-${p.id}">
       <div class="feedtop">
         ${profileIdentity(names[p.user_id], p.user_id)}
         · ${new Date(p.created_at).toLocaleString('nl-BE')}
@@ -2147,14 +2161,20 @@ async function deleteCommunityComment(comment_id) {
 }
 
 async function toggleLike(post_id, liked) {
-  const query = liked
-    ? sb.from('likes').delete().eq('post_id',post_id).eq('user_id',me.id)
-    : sb.from('likes').insert({post_id,user_id:me.id});
-
-  const {error} = await query;
-
-  if (error) alert(error.message);
-  else await render();
+  if (liked) {
+    const {error} = await sb.from('likes').delete().eq('post_id',post_id).eq('user_id',me.id);
+    if (error) return alert(error.message);
+  } else {
+    const {error} = await sb.from('likes').insert({post_id,user_id:me.id});
+    if (error) return alert(error.message);
+    const {data:post, error:postError} = await sb.from('posts').select('user_id').eq('id',post_id).maybeSingle();
+    if (postError) return alert('Like geplaatst, maar de eigenaar van het bericht kon niet worden opgehaald: ' + postError.message);
+    if (post?.user_id && post.user_id !== me.id) {
+      const {error:notificationError} = await sb.from('post_like_notifications').insert({post_id,actor_id:me.id,recipient_id:post.user_id});
+      if (notificationError) console.warn('Like-melding kon niet worden opgeslagen:', notificationError.message);
+    }
+  }
+  await render();
 }
 
 async function showPostLikes(postId) {
@@ -2977,7 +2997,8 @@ async function notifications() {
     {data: tripUpdateItems, error: tripUpdateError},
     {data: microSignupItems, error: microSignupError},
     {data: calendarUpdateItems, error: calendarUpdateError},
-    {data: prikkelItems, error: prikkelError}
+    {data: prikkelItems, error: prikkelError},
+    {data: likeItems, error: likeError}
   ] = await Promise.all([
     sb.from('trip_discussion_notifications')
       .select('id,trip_id,discussion_id,created_at,read_at')
@@ -3025,6 +3046,12 @@ async function notifications() {
       .select('id,prikkel_id,created_at,read_at')
       .eq('recipient_id', me.id)
       .is('read_at', null)
+      .order('created_at', {ascending: false}),
+
+    sb.from('post_like_notifications')
+      .select('id,post_id,actor_id,created_at,read_at')
+      .eq('recipient_id', me.id)
+      .is('read_at', null)
       .order('created_at', {ascending: false})
   ]);
 
@@ -3036,6 +3063,7 @@ async function notifications() {
   if (microSignupError) throw microSignupError;
   if (calendarUpdateError) throw calendarUpdateError;
   if (prikkelError) throw prikkelError;
+  if (likeError) throw likeError;
 
   const trips = tripItems || [];
   const posts = postItems || [];
@@ -3045,8 +3073,9 @@ async function notifications() {
   const microSignups = microSignupItems || [];
   const calendarUpdates = calendarUpdateItems || [];
   const prikkelNotifications = prikkelItems || [];
+  const likeNotifications = likeItems || [];
 
-  if (trips.length === 0 && posts.length === 0 && announcements.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0 && calendarUpdates.length === 0 && prikkelNotifications.length === 0) {
+  if (trips.length === 0 && posts.length === 0 && announcements.length === 0 && chats.length === 0 && tripUpdates.length === 0 && microSignups.length === 0 && calendarUpdates.length === 0 && prikkelNotifications.length === 0 && likeNotifications.length === 0) {
     return section(
       'BASECAMP',
       'Meldingen',
@@ -3354,6 +3383,24 @@ async function notifications() {
     }).join('')}</div>`;
   }
 
+  let likeNotificationHtml = '';
+  if (likeNotifications.length) {
+    const likePostIds = [...new Set(likeNotifications.map(n => n.post_id))];
+    const actorIds = [...new Set(likeNotifications.map(n => n.actor_id))];
+    const [likePostsResult, likeActors] = await Promise.all([
+      sb.from('posts').select('id,content,image_url').in('id', likePostIds),
+      profilesFor(actorIds)
+    ]);
+    if (likePostsResult.error) throw likePostsResult.error;
+    const likePostMap = Object.fromEntries((likePostsResult.data || []).map(post => [post.id, post]));
+    likeNotificationHtml = `<div class="card"><h3>Vind-ik-leuks</h3>${likeNotifications.map(n => {
+      const post = likePostMap[n.post_id];
+      if (!post) return '';
+      const preview = communityNotificationPreview(post);
+      return `<article style="border-bottom:1px solid var(--line);padding:12px 0"><div class="feedtop">${profileIdentity(likeActors[n.actor_id], n.actor_id)}<span class="badge">Vindt je bericht leuk</span></div><p class="muted">${esc(preview)}</p><p class="muted">${new Date(n.created_at).toLocaleString('nl-BE',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})}</p><button class="btn light" onclick="openLikeNotification('${n.id}','${n.post_id}')">Bekijk bericht →</button></article>`;
+    }).join('')}</div>`;
+  }
+
   let prikkelNotificationHtml = '';
   if (prikkelNotifications.length) {
     const prikkelIds = [...new Set(prikkelNotifications.map(n => n.prikkel_id))];
@@ -3368,11 +3415,50 @@ async function notifications() {
     }).join('')}</div>`;
   }
 
+  const notificationSections = [
+    ['activiteiten', prikkelNotificationHtml],
+    ['activiteiten', calendarUpdateHtml],
+    ['activiteiten', microSignupHtml],
+    ['reizen', tripUpdateHtml],
+    ['community', announcementHtml],
+    ['reizen', tripHtml],
+    ['community', postHtml],
+    ['community', likeNotificationHtml],
+    ['chat', chatHtml]
+  ].filter(([, html]) => Boolean(html)).map(([category, html]) => `<div data-notification-category="${category}">${html}</div>`);
+
+  const filterButton = (value, label) => `<button type="button" class="btn ${notificationFilter===value?'':'light'}" style="padding:7px 11px;font-size:12px" onclick="setNotificationFilter('${value}')">${label}</button>`;
   return section(
     'BASECAMP',
     'Meldingen',
-    'Blijf op de hoogte van reisupdates, activiteiten, communityreacties en chatberichten.'
-  ) + prikkelNotificationHtml + calendarUpdateHtml + microSignupHtml + tripUpdateHtml + announcementHtml + tripHtml + postHtml + chatHtml;
+    'Hier vind je nieuwe reacties, likes, reisupdates en activiteiten die voor jou relevant zijn.'
+  ) + `<div class="card" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div style="display:flex;gap:6px;flex-wrap:wrap">${filterButton('alles','Alles')}${filterButton('community','Community')}${filterButton('reizen','Reizen')}${filterButton('activiteiten','Activiteiten')}${filterButton('chat','Chats')}</div><button class="btn light" type="button" onclick="markAllNotificationsRead()">Alles gelezen</button></div>` + notificationSections.join('');
+}
+
+async function setNotificationFilter(filter) {
+  notificationFilter = ['alles','community','reizen','activiteiten','chat'].includes(filter) ? filter : 'alles';
+  await render();
+  if (notificationFilter !== 'alles') {
+    document.querySelectorAll('[data-notification-category]').forEach(node => {
+      node.style.display = node.dataset.notificationCategory === notificationFilter ? '' : 'none';
+    });
+  }
+}
+
+async function markAllNotificationsRead() {
+  const now = new Date().toISOString();
+  const tables = ['trip_discussion_notifications','post_comment_notifications','community_announcement_notifications','chat_message_notifications','trip_update_notifications','micro_adventure_admin_notifications','calendar_event_update_notifications','adventure_prikkel_notifications','post_like_notifications'];
+  const results = await Promise.all(tables.map(table => sb.from(table).update({read_at:now}).eq('recipient_id',me.id).is('read_at',null)));
+  const failed = results.find(result => result.error);
+  if (failed) return alert('Niet alle meldingen konden als gelezen worden gemarkeerd: ' + failed.error.message);
+  await render();
+}
+
+async function openLikeNotification(notificationId, postId) {
+  const {error} = await sb.from('post_like_notifications').update({read_at:new Date().toISOString()}).eq('id',notificationId).eq('recipient_id',me.id);
+  if (error) return alert('Melding openen lukte niet: ' + error.message);
+  await go('community');
+  setTimeout(() => document.getElementById('post-' + postId)?.scrollIntoView({behavior:'smooth',block:'center'}), 150);
 }
 
 async function openAdventurePrikkel(notificationId, prikkelId) {
@@ -3460,6 +3546,7 @@ async function openPostNotification(notificationId, postId) {
   }
 
   await go('community');
+  setTimeout(() => document.getElementById('post-' + postId)?.scrollIntoView({behavior:'smooth',block:'center'}), 150);
 }
 
 async function openChatNotification(notificationId, groupId) {
