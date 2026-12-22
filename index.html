@@ -5380,15 +5380,56 @@ async function admin() {
   }
 
   if (adminSection === 'overview') {
-    const [members,pending,trips,past] = await Promise.all([
+    const [members,pending,trips,past,tripRows,discussionRows] = await Promise.all([
       sb.from('profiles').select('id',{count:'exact',head:true}).eq('status','approved'),
       sb.from('profiles').select('id',{count:'exact',head:true}).eq('status','pending'),
       sb.from('trips').select('id',{count:'exact',head:true}).eq('status','published'),
-      sb.from('trips').select('id',{count:'exact',head:true}).eq('status','completed')
+      sb.from('trips').select('id',{count:'exact',head:true}).eq('status','completed'),
+      sb.from('trips').select('id,title,destination').eq('status','published'),
+      sb.from('trip_discussions').select('id,trip_id,user_id,content,created_at').order('created_at',{ascending:false}).limit(500)
     ]);
-    for (const r of [members,pending,trips,past]) if (r.error) throw r.error;
+    for (const r of [members,pending,trips,past,tripRows,discussionRows]) if (r.error) throw r.error;
+
+    // Reisgesprekken zijn een doorlopende berichtenstroom per reis, geen aparte threads.
+    // Daarom tonen we een reis als actiepunt wanneer het meest recente bericht daar van een lid komt.
+    const publishedTrips = tripRows.data || [];
+    const publishedTripMap = Object.fromEntries(publishedTrips.map(t=>[t.id,t]));
+    const latestByTrip = new Map();
+    for (const message of (discussionRows.data || [])) {
+      if (publishedTripMap[message.trip_id] && !latestByTrip.has(message.trip_id)) latestByTrip.set(message.trip_id,message);
+    }
+    const latestMessages = [...latestByTrip.values()];
+    const authorIds = [...new Set(latestMessages.map(m=>m.user_id).filter(Boolean))];
+    let authorMap = {};
+    if (authorIds.length) {
+      const {data:authors,error:authorsError} = await sb.from('profiles').select('id,display_name,role').in('id',authorIds);
+      if (authorsError) throw authorsError;
+      authorMap = Object.fromEntries((authors||[]).map(a=>[a.id,a]));
+    }
+    const needsReply = latestMessages
+      .filter(m=>!['admin','moderator'].includes(authorMap[m.user_id]?.role))
+      .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    const fmtDiscussionDate = value => value ? new Date(value).toLocaleString('nl-BE',{dateStyle:'medium',timeStyle:'short'}) : '';
+    const discussionActions = needsReply.length ? needsReply.slice(0,12).map(m=>{
+      const trip = publishedTripMap[m.trip_id];
+      const author = authorMap[m.user_id];
+      return `<article style="padding:12px 0;border-bottom:1px solid var(--line)">
+        <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">
+          <div style="min-width:0;flex:1"><b>${esc(trip?.title||'Reis')}</b><div class="muted">${esc(author?.display_name||'Lid')} · ${fmtDiscussionDate(m.created_at)}</div></div>
+          <span class="tag">Teamantwoord mogelijk nodig</span>
+        </div>
+        <p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0">${esc((m.content||'').slice(0,260))}${(m.content||'').length>260?'…':''}</p>
+        <button class="btn light" onclick="openTripDiscussion('${m.trip_id}')">Open reisgesprek →</button>
+      </article>`;
+    }).join('') : '<p class="muted">Er zijn momenteel geen reisgesprekken waarvan het laatste bericht afkomstig is van een lid.</p>';
+
     return header + `<div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px">
       ${[['Leden',members.count||0,'members'],['Wachtende aanvragen',pending.count||0,'members'],['Gepubliceerde reizen',trips.count||0,'trips'],['Afgelopen reizen',past.count||0,'trips']].map(([label,count,target])=>`<button class="card" style="text-align:left;cursor:pointer" onclick="setAdminSection('${target}')"><div class="muted">${label}</div><div style="font-size:30px;font-weight:700;margin-top:5px">${count}</div><span class="muted">Bekijk overzicht →</span></button>`).join('')}
+    </div>
+    <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Actiecentrum · Reisvragen</h3><span class="tag">${needsReply.length} aandachtspunten</span></div>
+      <p class="muted">Reizen waarvan het meest recente bericht in ‘Vragen en gesprek’ door een lid is geplaatst. Controleer of een antwoord van het team nodig is.</p>
+      ${discussionActions}
+      <button class="btn light" style="margin-top:10px" onclick="setAdminSection('trips')">Alle reizen bekijken</button>
     </div>
     <div class="card" style="margin-top:14px"><h3>Snel naar</h3><p class="muted">Gebruik de onderdelen hierboven om leden te beheren, reizen op te volgen of teamupdates te plaatsen.</p>
     <button class="btn" onclick="setAdminSection('activity')">Bekijk recente activiteit</button> <button class="btn light" onclick="setAdminSection('members')">Leden beheren</button> <button class="btn light" onclick="setAdminSection('trips')">Reizen beheren</button></div>`;
