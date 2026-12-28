@@ -4987,7 +4987,7 @@ async function saveCompassProfile(tripId, prefix) {
 
 const CALENDAR_TYPES = {
   micro_avontuur:['Micro-avontuur','♧',''], webinar:['Webinar','◉','webinar'],
-  infomoment:['Infomoment','◎','webinar'], training:['Training','⚑','training'],
+  training:['Training','⚑','training'],
   community:['Community','♨','community'], overig:['Activiteit','✧','']
 };
 function calendarDate(date) {
@@ -5000,7 +5000,7 @@ function calendarDateShort(date) {
   const d = new Date(date + 'T12:00:00');
   return {day:d.getDate(),month:d.toLocaleDateString('nl-BE',{month:'short'})};
 }
-function calendarTypeLabel(type) { return (CALENDAR_TYPES[type] || CALENDAR_TYPES.overig)[0]; }
+function calendarTypeLabel(type) { return type === 'infomoment' ? 'Webinar' : (CALENDAR_TYPES[type] || CALENDAR_TYPES.overig)[0]; }
 function calendarTypeClass(type) {
   if (type === 'webinar' || type === 'infomoment') return 'webinar';
   if (type === 'training') return 'training';
@@ -5009,7 +5009,7 @@ function calendarTypeClass(type) {
 }
 function calendarMonthTitle(date) { return date.toLocaleDateString('nl-BE',{month:'long',year:'numeric'}); }
 function calendarFilterButtons() {
-  const options=[['alles','Alles'],['trip','Reizen'],['micro_avontuur','Micro-avonturen'],['webinar','Webinars'],['infomoment','Infomomenten'],['training','Trainingen'],['community','Community']];
+  const options=[['alles','Alles'],['trip','Reizen'],['micro_avontuur','Micro-avonturen'],['webinar','Webinars'],['training','Trainingen'],['community','Community']];
   return `<div class="calendar-filters">${options.map(([v,l])=>`<button class="${calendarFilter===v?'active':''}" onclick="setCalendarFilter('${v}')">${l}</button>`).join('')}</div>`;
 }
 async function calendarData() {
@@ -5078,7 +5078,7 @@ async function adventureCalendar() {
     const myMicroIds=new Set((microRows||[]).map(row=>row.event_id));
     items.forEach(item=>{if(item.calendar_kind==='event'&&item.event_type==='micro_avontuur')item.is_registered=myMicroIds.has(item.id);});
   }
-  const filtered=items.filter(x=>calendarFilter==='alles'||(calendarFilter==='trip'?x.calendar_kind==='trip':x.calendar_kind==='event'&&x.event_type===calendarFilter));
+  const filtered=items.filter(x=>calendarFilter==='alles'||(calendarFilter==='trip'?x.calendar_kind==='trip':x.calendar_kind==='event'&&(calendarFilter==='webinar'?(x.event_type==='webinar'||x.event_type==='infomoment'):x.event_type===calendarFilter)));
   const today=localDateISO();
   const base=new Date(); base.setDate(1); base.setMonth(base.getMonth()+calendarMonthOffset);
   const year=base.getFullYear(), month=base.getMonth();
@@ -5106,7 +5106,7 @@ async function adventureCalendar() {
     <div class="calendar-toolbar"><div class="calendar-month"><button class="calendar-arrow" onclick="changeCalendarMonth(-1)" aria-label="Vorige maand">‹</button><strong>${esc(calendarMonthTitle(base))}</strong><button class="calendar-arrow" onclick="changeCalendarMonth(1)" aria-label="Volgende maand">›</button></div><button class="btn light" onclick="resetCalendarMonth()">Vandaag</button></div>
     ${calendarFilterButtons()}
     <div class="calendar-grid"><div class="calendar-weekday">MA</div><div class="calendar-weekday">DI</div><div class="calendar-weekday">WO</div><div class="calendar-weekday">DO</div><div class="calendar-weekday">VR</div><div class="calendar-weekday">ZA</div><div class="calendar-weekday">ZO</div>${days}</div>
-    <div class="calendar-legend"><span><i style="background:#8ba27d"></i> Activiteit</span><span><i style="background:#91aebe"></i> Reis</span><span><i style="background:#d8bd7b"></i> Webinar / infomoment</span><span><i style="background:#b49a83"></i> Training</span></div>
+    <div class="calendar-legend"><span><i style="background:#8ba27d"></i> Activiteit</span><span><i style="background:#91aebe"></i> Reis</span><span><i style="background:#d8bd7b"></i> Webinar</span><span><i style="background:#b49a83"></i> Training</span></div>
     <div class="calendar-agenda"><div class="row"><div><div class="eyebrow">OP DE PLANNING</div><h2 style="font:23px Georgia;margin:5px 0">${esc(calendarMonthTitle(base))}</h2></div><span class="tag">${monthItems.length} ${monthItems.length===1?'activiteit':'activiteiten'}</span></div>
       ${monthItems.length?monthItems.map(calendarEventHtml).join(''):'<div class="card"><p class="muted">Er staan deze maand nog geen activiteiten gepland. Bekijk een andere maand of pas je filters aan.</p></div>'}</div>
     <div class="calendar-agenda"><div class="eyebrow">BINNENKORT OP AVONTUUR</div><h2 style="font:23px Georgia;margin:5px 0">Komende activiteiten</h2>${upcoming.length?upcoming.map(calendarEventHtml).join(''):'<p class="muted">Er zijn momenteel geen komende activiteiten gepubliceerd.</p>'}</div>`;
@@ -5120,7 +5120,7 @@ function calendarAdminForm(event={}) {
   const editing=Boolean(event.id);
   return `<div class="calendar-admin-form" id="calendarEditor"><h3>${editing?'Activiteit bewerken':'Nieuwe activiteit toevoegen'}</h3>
     <div class="field"><label for="calTitle">Naam activiteit *</label><input id="calTitle" maxlength="140" value="${esc(event.title||'')}" placeholder="Bijv. Winterse mini-expeditie"></div>
-    <div class="grid"><div class="field"><label for="calType">Soort activiteit *</label><select id="calType">${Object.entries(CALENDAR_TYPES).map(([v,a])=>`<option value="${v}" ${event.event_type===v?'selected':''}>${a[0]}</option>`).join('')}</select></div><div class="field"><label for="calStatus">Zichtbaarheid</label><select id="calStatus"><option value="published" ${!event.status||event.status==='published'?'selected':''}>Gepubliceerd</option><option value="draft" ${event.status==='draft'?'selected':''}>Concept</option><option value="cancelled" ${event.status==='cancelled'?'selected':''}>Geannuleerd</option></select></div></div>
+    <div class="grid"><div class="field"><label for="calType">Soort activiteit *</label><select id="calType">${Object.entries(CALENDAR_TYPES).map(([v,a])=>`<option value="${v}" ${(event.event_type==='infomoment'?'webinar':event.event_type)===v?'selected':''}>${a[0]}</option>`).join('')}</select></div><div class="field"><label for="calStatus">Zichtbaarheid</label><select id="calStatus"><option value="published" ${!event.status||event.status==='published'?'selected':''}>Gepubliceerd</option><option value="draft" ${event.status==='draft'?'selected':''}>Concept</option><option value="cancelled" ${event.status==='cancelled'?'selected':''}>Geannuleerd</option></select></div></div>
     <div class="grid"><div class="field"><label for="calStart">Startdatum *</label><input id="calStart" type="date" value="${esc(event.start_date||'')}"></div><div class="field"><label for="calEnd">Einddatum</label><input id="calEnd" type="date" value="${esc(event.end_date||'')}"></div></div>
     <div class="grid"><div class="field"><label for="calStartTime">Startuur</label><input id="calStartTime" type="time" value="${esc((event.start_time||'').slice(0,5))}"></div><div class="field"><label for="calEndTime">Einduur</label><input id="calEndTime" type="time" value="${esc((event.end_time||'').slice(0,5))}"></div></div>
     <div class="field"><label for="calLocation">Locatie</label><input id="calLocation" value="${esc(event.location||'')}" placeholder="Bijv. Ardennen / Online"></div>
