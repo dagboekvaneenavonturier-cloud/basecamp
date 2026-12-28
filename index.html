@@ -3486,12 +3486,16 @@ async function notifications() {
   if (calendarUpdates.length) {
     const eventIds = [...new Set(calendarUpdates.map(n => n.event_id))];
     const {data: eventRows, error: eventRowsError} = await sb.from('adventure_calendar_events')
-      .select('id,title,start_date').in('id', eventIds);
+      .select('id,title,start_date,event_type').in('id', eventIds);
     if (eventRowsError) throw eventRowsError;
     const eventMap = Object.fromEntries((eventRows || []).map(e => [e.id, e]));
     calendarUpdateHtml = `<div class="card"><h3>Berichten over activiteiten</h3><p class="muted">Praktische updates van de organisator van activiteiten waarvoor je bent ingeschreven.</p>${calendarUpdates.map(n => {
       const event = eventMap[n.event_id];
-      return `<article style="border-bottom:1px solid var(--line);padding:14px 0"><div class="feedtop"><b>${esc(n.title || 'Activiteitenbericht')}</b><span class="badge">Nieuw bericht</span></div><p class="muted">${esc(event?.title || 'Activiteit')} · ${new Date(n.created_at).toLocaleString('nl-BE',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})}</p><p style="white-space:pre-wrap">${esc(n.message)}</p><button class="btn light" onclick="markCalendarUpdateRead('${n.id}')">Markeer als gelezen</button></article>`;
+      const isCommunityWalk = event?.event_type === 'community';
+      const actionButton = isCommunityWalk
+        ? `<button class="btn" onclick="openCommunityWalkNotification('${n.id}','${n.event_id}')">Bekijk bij Mijn community walk →</button>`
+        : `<button class="btn light" onclick="markCalendarUpdateRead('${n.id}')">Markeer als gelezen</button>`;
+      return `<article style="border-bottom:1px solid var(--line);padding:14px 0"><div class="feedtop"><b>${esc(n.title || 'Activiteitenbericht')}</b><span class="badge">Nieuw bericht</span></div><p class="muted">${esc(event?.title || 'Activiteit')} · ${new Date(n.created_at).toLocaleString('nl-BE',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})}</p><p style="white-space:pre-wrap">${esc(n.message)}</p>${actionButton}</article>`;
     }).join('')}</div>`;
   }
 
@@ -3589,6 +3593,15 @@ async function openAdventurePrikkelDetail(prikkelId) {
   if (readError) console.warn('Lezing kon niet worden geregistreerd:',readError.message);
   $('main').innerHTML = section('AVONTURIERSBORD','Avonturenprikkel','') + `<button class="btn light" onclick="go('inspiration')" style="margin:0 0 14px">← Terug naar overzicht</button><article class="post">${data.image_url?`<img src="${esc(data.image_url)}" alt="" style="width:100%;max-height:360px;object-fit:cover;border-radius:9px;margin-bottom:14px">`:''}<div class="feedtop">${esc(data.category||'Avonturenprikkel')} · ${prikkelDate(data.published_at,false)}</div><h2 style="font:27px Georgia;margin:9px 0">${esc(data.title)}</h2>${data.summary?`<p style="font-weight:650;color:#5e6b5d">${esc(data.summary)}</p>`:''}<div style="white-space:pre-wrap;line-height:1.85">${linkifyText(data.content||'')}</div></article>`;
   window.scrollTo({top:0,behavior:'smooth'});
+}
+
+async function openCommunityWalkNotification(notificationId, eventId) {
+  const {error} = await sb.from('calendar_event_update_notifications')
+    .update({read_at:new Date().toISOString()})
+    .eq('id', notificationId)
+    .eq('recipient_id', me.id);
+  if (error) return alert('Melding openen lukte niet: ' + error.message);
+  openCommunityWalkEnvironment(eventId);
 }
 
 async function markCalendarUpdateRead(notificationId) {
