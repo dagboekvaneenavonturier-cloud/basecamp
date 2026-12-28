@@ -2690,10 +2690,10 @@ async function discoverCommunityWalks() {
     </article>`;
   }).join('')}</div>`;
 }
-function openCommunityWalkEnvironment(eventId) {
+async function openCommunityWalkEnvironment(eventId) {
+  if (!eventId) return alert('Deze community walk kon niet worden geopend: er ontbreekt een activiteit-ID.');
   selectedCommunityWalkId=eventId;
-  page='communityWalkInfo';
-  render();
+  await go('communityWalkInfo');
 }
 async function communityWalkPersonalEnvironment() {
   if(!selectedCommunityWalkId)return '<div class="notice">Geen community walk geselecteerd.</div>';
@@ -3485,13 +3485,18 @@ async function notifications() {
   let calendarUpdateHtml = '';
   if (calendarUpdates.length) {
     const eventIds = [...new Set(calendarUpdates.map(n => n.event_id))];
-    const {data: eventRows, error: eventRowsError} = await sb.from('adventure_calendar_events')
-      .select('id,title,start_date,event_type').in('id', eventIds);
-    if (eventRowsError) throw eventRowsError;
-    const eventMap = Object.fromEntries((eventRows || []).map(e => [e.id, e]));
+    const [eventRowsResult, walkInfoResult] = await Promise.all([
+      sb.from('adventure_calendar_events').select('id,title,start_date,event_type').in('id', eventIds),
+      sb.from('community_walk_info').select('event_id').in('event_id', eventIds)
+    ]);
+    if (eventRowsResult.error) throw eventRowsResult.error;
+    // De community-walkinfotabel dient als extra herkenning, ook wanneer een
+    // activiteitstype in de kalender ooit anders benoemd of aangepast wordt.
+    const eventMap = Object.fromEntries((eventRowsResult.data || []).map(e => [e.id, e]));
+    const walkInfoIds = new Set((walkInfoResult.data || []).map(row => row.event_id));
     calendarUpdateHtml = `<div class="card"><h3>Berichten over activiteiten</h3><p class="muted">Praktische updates van de organisator van activiteiten waarvoor je bent ingeschreven.</p>${calendarUpdates.map(n => {
       const event = eventMap[n.event_id];
-      const isCommunityWalk = event?.event_type === 'community';
+      const isCommunityWalk = event?.event_type === 'community' || walkInfoIds.has(n.event_id);
       const actionButton = isCommunityWalk
         ? `<button class="btn" onclick="openCommunityWalkNotification('${n.id}','${n.event_id}')">Bekijk bij Mijn community walk →</button>`
         : `<button class="btn light" onclick="markCalendarUpdateRead('${n.id}')">Markeer als gelezen</button>`;
@@ -3596,12 +3601,13 @@ async function openAdventurePrikkelDetail(prikkelId) {
 }
 
 async function openCommunityWalkNotification(notificationId, eventId) {
+  if (!eventId) return alert('Deze melding bevat geen verwijzing naar de community walk.');
   const {error} = await sb.from('calendar_event_update_notifications')
     .update({read_at:new Date().toISOString()})
     .eq('id', notificationId)
     .eq('recipient_id', me.id);
   if (error) return alert('Melding openen lukte niet: ' + error.message);
-  openCommunityWalkEnvironment(eventId);
+  await openCommunityWalkEnvironment(eventId);
 }
 
 async function markCalendarUpdateRead(notificationId) {
