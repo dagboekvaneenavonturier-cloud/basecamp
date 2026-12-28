@@ -2754,14 +2754,35 @@ async function saveMicroAdventureInfo(eventId) {
 }
 
 async function myAdventures(includeHeading = true) {
-  const [{data:interestRows,error:interestError},{data:myParticipantRows,error:myParticipantError},{data:discussionRows,error:discussionError},{data:guideRows,error:guideError},{data:archiveRows,error:archiveError}] = await Promise.all([
+  const [{data:interestRows,error:interestError},{data:myParticipantRows,error:myParticipantError},{data:discussionRows,error:discussionError},{data:guideRows,error:guideError},{data:archiveRows,error:archiveError},{data:microSignupRows,error:microSignupError},{data:walkSignupRows,error:walkSignupError}] = await Promise.all([
     sb.from('trip_interests').select('trip_id').eq('user_id',me.id),
     sb.from('trip_participants').select('trip_id').eq('user_id',me.id),
     sb.from('trip_discussions').select('trip_id,created_at').eq('user_id',me.id).order('created_at',{ascending:false}),
     sb.from('trip_guides').select('trip_id').eq('guide_user_id',me.id),
-    sb.from('trip_user_archives').select('trip_id').eq('user_id',me.id)
+    sb.from('trip_user_archives').select('trip_id').eq('user_id',me.id),
+    sb.from('micro_adventure_participants').select('event_id').eq('user_id',me.id),
+    sb.from('calendar_event_registrations').select('event_id').eq('user_id',me.id)
   ]);
-  for (const error of [interestError,myParticipantError,discussionError,guideError,archiveError]) if (error) throw error;
+  for (const error of [interestError,myParticipantError,discussionError,guideError,archiveError,microSignupError,walkSignupError]) if (error) throw error;
+
+  const microEventIds=[...new Set((microSignupRows||[]).map(x=>x.event_id).filter(Boolean))];
+  const walkEventIds=[...new Set((walkSignupRows||[]).map(x=>x.event_id).filter(Boolean))];
+  const allActivityEventIds=[...new Set([...microEventIds,...walkEventIds])];
+  let activityEventMap={};
+  if(allActivityEventIds.length){
+    const {data:activityEvents,error:activityEventsError}=await sb.from('adventure_calendar_events')
+      .select('id,title,description,event_type,start_date,end_date,start_time,location,status')
+      .in('id',allActivityEventIds);
+    if(activityEventsError) throw activityEventsError;
+    activityEventMap=Object.fromEntries((activityEvents||[]).map(e=>[e.id,e]));
+  }
+  const activityDateLabel=e=>{
+    if(!e?.start_date) return 'Datum volgt';
+    return e.end_date&&e.end_date!==e.start_date?`${calendarDate(e.start_date)} – ${calendarDate(e.end_date)}`:calendarDate(e.start_date);
+  };
+  const sortActivities=ids=>ids.map(id=>activityEventMap[id]).filter(Boolean).sort((a,b)=>String(a.start_date||'').localeCompare(String(b.start_date||'')));
+  const myMicroAdventures=sortActivities(microEventIds).filter(e=>e.event_type==='micro_avontuur');
+  const myCommunityWalks=sortActivities(walkEventIds).filter(e=>e.event_type==='community');
 
   const interestedIds=[...new Set((interestRows||[]).map(x=>x.trip_id).filter(Boolean))];
   const participatedIds=[...new Set((myParticipantRows||[]).map(x=>x.trip_id).filter(Boolean))];
@@ -2817,6 +2838,8 @@ async function myAdventures(includeHeading = true) {
     </div>
     <div style="margin-top:24px">${section('JOUW VERZAMELING','Avonturenpatches',`${completedParticipatedTrips.length} ${completedParticipatedTrips.length===1?'avontuur':'avonturen'} beleefd of begeleid`)}<div class="card">${patchesHtml(completedParticipatedTrips)}</div></div>
     <div style="margin-top:24px">${section('JOUW BOEKINGEN','Mijn geplande reizen','Hier vind je je toekomstige boekingen en de reizen die je als gids begeleidt.')}<div class="grid">${[...participatedTrips.map(t=>tripCard(t,'Bevestigde deelname','Open reischat →')), ...guidedTrips.filter(t=>!participatedIds.includes(t.id)).map(t=>tripCard(t,'Je bent gids','Open reisgesprek →'))].join('')||'<div class="card"><p class="muted">Je hebt momenteel geen geplande reizen.</p></div>'}</div></div>
+    <div style="margin-top:24px">${section('KLEINE AVONTUREN','Mijn micro-avonturen','Alle micro-avonturen waarvoor je bent ingeschreven, met hun persoonlijke praktische informatie.')}<div class="grid">${myMicroAdventures.map(e=>`<article class="card"><span class="tag">Micro-avontuur</span><h3>${esc(e.title)}</h3><p class="muted">${activityDateLabel(e)}${e.start_time?' · '+esc(String(e.start_time).slice(0,5)):''}${e.location?' · '+esc(e.location):''}</p>${e.description?`<p>${esc(e.description)}</p>`:''}<button class="btn" onclick="openMicroAdventureEnvironment('${e.id}')">Open mijn micro-avontuur →</button></article>`).join('')||'<div class="card"><p class="muted">Je bent momenteel voor geen micro-avonturen ingeschreven.</p><button class="btn light" onclick="setDiscoverMode(\'micro\');go(\'discover\')">Ontdek micro-avonturen</button></div>'}</div></div>
+    <div style="margin-top:24px">${section('SAMEN OP PAD','Mijn community walks','Alle community walks waarvoor je bent ingeschreven, met praktische informatie en berichten van de organisator.')}<div class="grid">${myCommunityWalks.map(e=>`<article class="card"><span class="tag">Community walk</span><h3>${esc(e.title)}</h3><p class="muted">${activityDateLabel(e)}${e.start_time?' · '+esc(String(e.start_time).slice(0,5)):''}${e.location?' · '+esc(e.location):''}</p>${e.description?`<p>${esc(e.description)}</p>`:''}<button class="btn" onclick="openCommunityWalkEnvironment('${e.id}')">Open mijn community walk →</button></article>`).join('')||'<div class="card"><p class="muted">Je bent momenteel voor geen community walks ingeschreven.</p><button class="btn light" onclick="setDiscoverMode(\'walks\');go(\'discover\')">Ontdek community walks</button></div>'}</div></div>
     <div style="margin-top:24px">${section('OP JOUW RADAR','Reizen waarin je interesse hebt','Je kunt hier verder praten over de reizen die je volgt.')}<div class="grid">${interestedTrips.map(t=>tripCard(t,'Je hebt interesse','Open reisgesprek →')).join('')||'<div class="card"><p class="muted">Je volgt momenteel geen geplande reizen.</p><button class="btn" onclick="go(\'discover\')">Ontdek reizen</button></div>'}</div></div>
     <div style="margin-top:24px">${section('JOUW BIJDRAGEN','Reisgesprekken','Reizen waarover je zelf al een vraag of bericht hebt geplaatst.')}<div class="grid">${discussedTrips.map(t=>tripCard(t,'Je nam deel aan het gesprek','Verder praten →')).join('')||'<div class="card"><p class="muted">Je hebt nog geen berichten geplaatst in gesprekken over geplande reizen.</p></div>'}</div></div>
     <div style="margin-top:24px">${section('AFGERONDE REIZEN','Afgelopen reizen','Archiveer reizen die achter de rug zijn. Dit is alleen zichtbaar in jouw eigen profiel.')}<div class="grid">${unarchivedPastTrips.map(t=>tripCard(t, guidedIds.includes(t.id)?'Afgelopen · Gids':'Afgelopen','Open reisgesprek →','archiveMyTrip')).join('')||'<div class="card"><p class="muted">Er zijn geen niet-gearchiveerde afgelopen reizen.</p></div>'}</div></div>
