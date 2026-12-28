@@ -5035,7 +5035,7 @@ function calendarEventHtml(item) {
     <div><div class="calendar-type">${esc(kind)}</div><h3>${esc(item.title)}</h3>
       <p class="muted">${range}${when}${location}</p>
       ${item.description?`<p class="muted">${esc(item.description).slice(0,230)}${item.description.length>230?'…':''}</p>`:''}
-      ${item.calendar_kind==='trip'?`${item.website_url?`<a class="btn light" href="${esc(item.website_url)}" target="_blank" rel="noopener noreferrer">Meer info op onze website ↗</a>`:''}<button class="btn light" onclick="openTripDiscussion('${item.id}')">Bekijk reisgesprek</button>`:`${item.signup_url?`<a class="btn light" href="${esc(item.signup_url)}" target="_blank" rel="noopener">Meer informatie / inschrijven ↗</a>`:''}${item.signup_enabled?`<div style="margin-top:12px;padding:11px;background:#f4f6f0;border:1px solid #e0e6da;border-radius:10px"><div class="muted" style="margin-bottom:8px">${item.signup_count||0} ${item.signup_count===1?'lid ingeschreven':'leden ingeschreven'}</div><button class="btn ${item.is_registered?'light':''}" onclick="toggleCalendarRegistration('${item.id}',${item.is_registered?'true':'false'})">${item.is_registered?'Ik ga niet meer mee':'Ik ga mee'}</button></div>`:''}`}
+      ${item.calendar_kind==='trip'?`${item.website_url?`<a class="btn light" href="${esc(item.website_url)}" target="_blank" rel="noopener noreferrer">Meer info op onze website ↗</a>`:''}<button class="btn light" onclick="openTripDiscussion('${item.id}')">Bekijk reisgesprek</button>`:`${item.signup_url?`<a class="btn light" href="${esc(item.signup_url)}" target="_blank" rel="noopener">Meer informatie / inschrijven ↗</a>`:''}${item.signup_enabled?`<div style="margin-top:12px;padding:11px;background:#f4f6f0;border:1px solid #e0e6da;border-radius:10px"><div class="muted" style="margin-bottom:8px">${item.signup_count||0} ${item.signup_count===1?'lid ingeschreven':'leden ingeschreven'}</div><button class="btn ${item.is_registered?'light':''}" onclick="toggleCalendarRegistration('${item.id}',${item.is_registered?'true':'false'})">${item.is_registered?'Ik ga niet meer mee':'Ik ga mee'}</button></div>`:''}${item.is_registered&&item.event_type==='micro_avontuur'?`<button class="btn light" style="margin-top:8px" onclick="openMicroAdventureEnvironment('${item.id}')">Mijn micro-avontuur →</button>`:''}${item.is_registered&&item.event_type==='community'?`<button class="btn light" style="margin-top:8px" onclick="openCommunityWalkEnvironment('${item.id}')">Mijn community walk →</button>`:''}`}
     </div>
   </article>`;
 }
@@ -5067,6 +5067,16 @@ async function adventureCalendar() {
     if(signupError)throw signupError;
     const signupByEvent=Object.fromEntries((signupCounts||[]).map(row=>[row.event_id,row]));
     items.forEach(item=>{if(item.calendar_kind==='event'&&item.signup_enabled){const row=signupByEvent[item.id]||{};item.signup_count=Number(row.signup_count||0);item.is_registered=Boolean(row.is_registered);}});
+
+  }
+  // Micro-avonturen gebruiken een aparte deelnemersregistratie.
+  const microIds=items.filter(item=>item.calendar_kind==='event'&&item.event_type==='micro_avontuur').map(item=>item.id);
+  if(me?.id&&microIds.length){
+    const {data:microRows,error:microError}=await sb.from('micro_adventure_participants')
+      .select('event_id').eq('user_id',me.id).in('event_id',microIds);
+    if(microError)throw microError;
+    const myMicroIds=new Set((microRows||[]).map(row=>row.event_id));
+    items.forEach(item=>{if(item.calendar_kind==='event'&&item.event_type==='micro_avontuur')item.is_registered=myMicroIds.has(item.id);});
   }
   const filtered=items.filter(x=>calendarFilter==='alles'||(calendarFilter==='trip'?x.calendar_kind==='trip':x.calendar_kind==='event'&&x.event_type===calendarFilter));
   const today=localDateISO();
