@@ -13,6 +13,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -3465,8 +3466,18 @@ async function openAdventurePrikkel(notificationId, prikkelId) {
   const {error} = await sb.from('adventure_prikkel_notifications')
     .update({read_at:new Date().toISOString()}).eq('id',notificationId).eq('recipient_id',me.id);
   if (error) return alert('Melding openen lukte niet: ' + error.message);
-  await go('inspiration');
-  setTimeout(() => { const el = document.getElementById('prikkel-' + prikkelId); if (el) el.scrollIntoView({behavior:'smooth',block:'start'}); },100);
+  await openAdventurePrikkelDetail(prikkelId);
+}
+
+async function openAdventurePrikkelDetail(prikkelId) {
+  const {data,error} = await sb.from('adventure_prikkels').select('id,title,summary,content,image_url,category,published_at')
+    .eq('id',prikkelId).eq('status','published').maybeSingle();
+  if (error) return alert('Avonturenprikkel laden lukte niet: ' + error.message);
+  if (!data) return alert('Deze avonturenprikkel is niet meer beschikbaar.');
+  const {error:readError} = await sb.rpc('record_adventure_prikkel_read',{p_prikkel_id:prikkelId});
+  if (readError) console.warn('Lezing kon niet worden geregistreerd:',readError.message);
+  $('main').innerHTML = section('AVONTURIERSBORD','Avonturenprikkel','') + `<button class="btn light" onclick="go('inspiration')" style="margin:0 0 14px">← Terug naar overzicht</button><article class="post">${data.image_url?`<img src="${esc(data.image_url)}" alt="" style="width:100%;max-height:360px;object-fit:cover;border-radius:9px;margin-bottom:14px">`:''}<div class="feedtop">${esc(data.category||'Avonturenprikkel')} · ${prikkelDate(data.published_at,false)}</div><h2 style="font:27px Georgia;margin:9px 0">${esc(data.title)}</h2>${data.summary?`<p style="font-weight:650;color:#5e6b5d">${esc(data.summary)}</p>`:''}<div style="white-space:pre-wrap;line-height:1.85">${linkifyText(data.content||'')}</div></article>`;
+  window.scrollTo({top:0,behavior:'smooth'});
 }
 
 async function markCalendarUpdateRead(notificationId) {
@@ -5252,12 +5263,15 @@ async function latestAdventurePrikkelCard() {
 }
 
 async function adventurePrikkels() {
-  const {data,error} = await sb.from('adventure_prikkels').select('id,title,summary,content,image_url,category,published_at')
+  const {data,error} = await sb.from('adventure_prikkels').select('id,title,summary,image_url,category,published_at')
     .eq('status','published').order('published_at',{ascending:false}).limit(100);
   if (error) throw error;
+  const {data:readRows,error:readError} = await sb.rpc('get_adventure_prikkel_read_counts');
+  if (readError) throw readError;
+  const readCounts = Object.fromEntries((readRows||[]).map(row=>[row.prikkel_id,Number(row.read_count)||0]));
   return section('AVONTURIERSBORD','De avonturenprikkel','Een wekelijkse dosis inspiratie, praktische kennis en goesting om eropuit te trekken.') +
     `<div class="hero" style="margin:14px 0 20px;background:linear-gradient(120deg,#20382b,#607653);padding:24px"><div class="eyebrow">KLEINE PRIKKEL. GROOT AVONTUUR.</div><h1 style="font:29px Georgia;margin:9px 0">Even wegdromen. Iets bijleren. Naar buiten.</h1><p style="line-height:1.65">Elke week een nieuw idee, een praktische tip of een verhaal uit de avontuurlijke wereld van DvA.</p></div>` +
-    ((data||[]).length ? data.map(item=>`<article class="post" id="prikkel-${item.id}">${item.image_url?`<img src="${esc(item.image_url)}" alt="" style="width:100%;max-height:340px;object-fit:cover;border-radius:9px;margin-bottom:12px">`:''}<div class="feedtop">${esc(item.category||'Avonturenprikkel')} · ${prikkelDate(item.published_at,false)}</div><h2 style="font:25px Georgia;margin:8px 0">${esc(item.title)}</h2>${item.summary?`<p style="font-weight:650;color:#5e6b5d">${esc(item.summary)}</p>`:''}<div style="white-space:pre-wrap;line-height:1.8">${linkifyText(item.content||'')}</div></article>`).join('') : `<div class="card"><p class="muted">Er zijn nog geen avonturenprikkels gepubliceerd. Kom binnenkort nog eens kijken.</p></div>`);
+    ((data||[]).length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px">`+data.map(item=>`<article class="card" style="padding:0;overflow:hidden;cursor:pointer;display:flex;flex-direction:column" onclick="openAdventurePrikkelDetail('${item.id}')">${item.image_url?`<img src="${esc(item.image_url)}" alt="" style="display:block;width:100%;height:190px;object-fit:cover">`:''}<div style="padding:15px;display:flex;flex-direction:column;flex:1"><div class="feedtop">${esc(item.category||'Avonturenprikkel')} · ${prikkelDate(item.published_at,false)}</div><h2 style="font:21px Georgia;margin:8px 0">${esc(item.title)}</h2><p class="muted" style="line-height:1.6;flex:1">${esc(item.summary||'Een nieuwe dosis inspiratie voor je volgende avontuur.')}</p><div class="row" style="margin-top:8px"><span class="muted">◉ ${readCounts[item.id]||0} keer gelezen</span><span class="tag">Lees de prikkel →</span></div></div></article>`).join('')+`</div>` : `<div class="card"><p class="muted">Er zijn nog geen avonturenprikkels gepubliceerd. Kom binnenkort nog eens kijken.</p></div>`);
 }
 
 function prikkelEditorHtml(item={}) {
@@ -5339,7 +5353,10 @@ async function deleteAdventurePrikkel(id) {
 async function adminAdventurePrikkels() {
   const {data,error}=await sb.from('adventure_prikkels').select('*').order('created_at',{ascending:false}).limit(100);
   if(error)throw error;
-  const rows=(data||[]).map(item=>`<div class="calendar-admin-row"><div style="flex:1;min-width:0"><b>${esc(item.title)}</b><div class="muted">${esc(item.category||'')} · <span class="tag">${item.status==='published'?'Gepubliceerd':item.status==='scheduled'?'Gepland':'Concept'}</span>${item.status==='scheduled'?' · '+prikkelDate(item.scheduled_at):item.published_at?' · '+prikkelDate(item.published_at):''}</div><div class="muted">${esc(item.summary||'')}</div></div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn light" onclick="editAdventurePrikkel('${item.id}')">Bewerken</button>${item.status!=='published'?`<button class="btn gold" onclick="publishAdventurePrikkelNow('${item.id}')">Nu publiceren</button>`:''}<button class="btn light" onclick="deleteAdventurePrikkel('${item.id}')">Verwijderen</button></div></div>`).join('');
+  const {data:adminReadRows,error:adminReadError}=await sb.rpc('get_adventure_prikkel_read_counts');
+  if(adminReadError)throw adminReadError;
+  const adminReadCounts=Object.fromEntries((adminReadRows||[]).map(row=>[row.prikkel_id,Number(row.read_count)||0]));
+  const rows=(data||[]).map(item=>`<div class="calendar-admin-row"><div style="flex:1;min-width:0"><b>${esc(item.title)}</b><div class="muted">${esc(item.category||'')} · <span class="tag">${item.status==='published'?'Gepubliceerd':item.status==='scheduled'?'Gepland':'Concept'}</span>${item.status==='scheduled'?' · '+prikkelDate(item.scheduled_at):item.published_at?' · '+prikkelDate(item.published_at):''}</div><div class="muted">${esc(item.summary||'')}</div><div class="muted">◉ ${adminReadCounts[item.id]||0} keer gelezen</div></div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn light" onclick="editAdventurePrikkel('${item.id}')">Bewerken</button>${item.status!=='published'?`<button class="btn gold" onclick="publishAdventurePrikkelNow('${item.id}')">Nu publiceren</button>`:''}<button class="btn light" onclick="deleteAdventurePrikkel('${item.id}')">Verwijderen</button></div></div>`).join('');
   return `<div class="card"><div class="eyebrow">WEKELIJKSE INSPIRATIE</div><h3>Plan je avonturenprikkels vooruit</h3><p class="muted">Maak op voorhand meerdere prikkels klaar. De database publiceert ze automatisch zodra hun geplande tijd bereikt is, ook wanneer je zelf offline bent of op expeditie bent.</p><div class="row" style="justify-content:flex-start;flex-wrap:wrap"><span class="tag">Zondag 20.00 uur als vaste richtlijn</span><span class="tag">Tijdzone: België/Nederland</span><span class="tag">Automatisch archief</span></div></div>${prikkelEditorHtml()}<div class="row" style="justify-content:space-between;margin-top:22px"><h3 style="font:20px Georgia">Ingeplande en eerdere prikkels</h3><button class="btn light" onclick="suggestAdventurePrikkel()">✦ Geef me een idee</button></div><p class="muted">De ideeënknop vult een onderwerp, intro en eerste tekst in als vertrekpunt. Voeg je eigen ervaringen toe voor je de prikkel inplant.</p><div class="calendar-admin-list">${rows||'<p class="muted">Je hebt nog geen prikkels aangemaakt.</p>'}</div>`;
 }
 
