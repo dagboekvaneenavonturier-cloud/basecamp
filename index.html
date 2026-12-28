@@ -493,6 +493,7 @@ let selectedTripId = null;
 let selectedArchiveTripId = null;
 let selectedTravelTripId = null;
 let selectedMicroAdventureId = null;
+let selectedCommunityWalkId = null;
 let selectedProfileId = null;
 let adventureInterestFilter = 'Alles';
 let adventureNameSearch = '';
@@ -1188,6 +1189,7 @@ async function render() {
       page === 'tripDiscussion' ? await tripDiscussion() :
       page === 'travelInfo' ? await personalTravelEnvironment() :
       page === 'microTravelInfo' ? await microAdventurePersonalEnvironment() :
+      page === 'communityWalkInfo' ? await communityWalkPersonalEnvironment() :
       page === 'notifications' ? await notifications() :
       page === 'chat' ? await chat() :
       page === 'profile' ? await profile() :
@@ -2511,7 +2513,7 @@ async function updateTripBookingStatus(tripId, status) {
   await render();
 }
 
-function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button><button type="button" class="${active==='inspiration'?'active':''}" onclick="setDiscoverMode('inspiration')">✦ Avonturenprikkel</button></div>`; }
+function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='walks'?'active':''}" onclick="setDiscoverMode('walks')">🥾 Community walks</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button><button type="button" class="${active==='inspiration'?'active':''}" onclick="setDiscoverMode('inspiration')">✦ Avonturenprikkel</button></div>`; }
 
 async function discover() {
   const {data:trips,error} = await sb.from('trips')
@@ -2541,6 +2543,9 @@ async function discover() {
   }
   if (discoverMode === 'micro') {
     return section('KLEINE UITSTAPPEN, GROTE HERINNERINGEN','Ontdek reizen','Ontdek onze geplande micro-avonturen en sluit aan wanneer je mee op pad wilt.') + discoverTabs('micro') + await discoverMicroAdventures();
+  }
+  if (discoverMode === 'walks') {
+    return section('SAMEN OP PAD','Community walks','Ontmoet andere avonturiers tijdens een gezamenlijke wandeling. Na inschrijving vind je alle praktische informatie en berichten terug bij Mijn community walk.') + discoverTabs('walks') + await discoverCommunityWalks();
   }
 
   const {data:interests,error:interestError} = await sb.from('trip_interests').select('trip_id,user_id').in('trip_id',(trips || []).map(t => t.id));
@@ -2658,6 +2663,82 @@ async function microAdventurePersonalEnvironment() {
       <h3 style="margin-top:20px">Kleine paklijst</h3>${info?.packing_list?`<div class="notice">${esc(info.packing_list).replace(/\n/g,'<br>')}</div>`:'<p class="muted">De paklijst wordt later aangevuld.</p>'}
       <button class="btn light" onclick="setDiscoverMode('micro');page='discover';render()">← Terug naar micro-avonturen</button>
     </div>`;
+}
+
+async function discoverCommunityWalks() {
+  const {data:events,error} = await sb.from('adventure_calendar_events').select('*')
+    .eq('event_type','community').eq('status','published').eq('signup_enabled',true)
+    .gte('start_date',localDateISO()).order('start_date');
+  if (error) throw error;
+  if (!events?.length) return '<div class="card"><p class="muted">Er staan momenteel geen community walks gepland. Hou de Avonturenkalender in de gaten!</p></div>';
+  const ids=events.map(e=>e.id);
+  const [{data:registrations,error:registrationError},{data:infoRows,error:infoError}] = await Promise.all([
+    sb.from('calendar_event_registrations').select('event_id,user_id').in('event_id',ids),
+    sb.from('community_walk_info').select('event_id').in('event_id',ids)
+  ]);
+  if(registrationError)throw registrationError;
+  if(infoError)throw infoError;
+  const mine=new Set((registrations||[]).filter(r=>r.user_id===me.id).map(r=>r.event_id));
+  const counts=(registrations||[]).reduce((a,r)=>(a[r.event_id]=(a[r.event_id]||0)+1,a),{});
+  return `<div class="grid">${events.map(e=>{
+    const signed=mine.has(e.id);
+    const date=e.end_date&&e.end_date!==e.start_date?`${calendarDate(e.start_date)} – ${calendarDate(e.end_date)}`:calendarDate(e.start_date);
+    return `<article class="card"><div class="row" style="gap:6px;flex-wrap:wrap"><span class="tag">Community walk</span>${e.location?`<span class="tag">${esc(e.location)}</span>`:''}</div><h3>${esc(e.title)}</h3><b>${date}${e.start_time?' · '+esc(String(e.start_time).slice(0,5)):''}</b>${e.description?`<p class="muted">${esc(e.description)}</p>`:''}
+      <p class="muted">${counts[e.id]||0} ${(counts[e.id]||0)===1?'deelnemer ingeschreven':'deelnemers ingeschreven'}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn ${signed?'light':''}" onclick="toggleCalendarRegistration('${e.id}',${signed})">${signed?'Inschrijving annuleren':'Ik schrijf me in'}</button>${signed?`<button class="btn" onclick="openCommunityWalkEnvironment('${e.id}')">Mijn community walk →</button>`:''}</div>
+    </article>`;
+  }).join('')}</div>`;
+}
+function openCommunityWalkEnvironment(eventId) {
+  selectedCommunityWalkId=eventId;
+  page='communityWalkInfo';
+  render();
+}
+async function communityWalkPersonalEnvironment() {
+  if(!selectedCommunityWalkId)return '<div class="notice">Geen community walk geselecteerd.</div>';
+  const [{data:registration,error:registrationError},{data:event,error:eventError},{data:info,error:infoError},{data:messages,error:messagesError}] = await Promise.all([
+    sb.from('calendar_event_registrations').select('id').eq('event_id',selectedCommunityWalkId).eq('user_id',me.id).maybeSingle(),
+    sb.from('adventure_calendar_events').select('*').eq('id',selectedCommunityWalkId).maybeSingle(),
+    sb.from('community_walk_info').select('*').eq('event_id',selectedCommunityWalkId).maybeSingle(),
+    sb.from('calendar_event_update_notifications').select('id,event_id,title,message,created_at').eq('event_id',selectedCommunityWalkId).eq('recipient_id',me.id).order('created_at',{ascending:false})
+  ]);
+  for(const e of [registrationError,eventError,infoError,messagesError])if(e)throw e;
+  if(!registration)return '<div class="notice error">Deze persoonlijke omgeving is alleen beschikbaar voor ingeschreven deelnemers.</div>';
+  if(!event)return '<div class="notice">Deze community walk kon niet worden gevonden.</div>';
+  const date=event.end_date&&event.end_date!==event.start_date?`${calendarDate(event.start_date)} – ${calendarDate(event.end_date)}`:calendarDate(event.start_date);
+  const messageHtml=(messages||[]).map(m=>`<article class="notice" style="margin:10px 0"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(m.title||'Bericht van de organisator')}</b><span class="muted">${new Date(m.created_at).toLocaleString('nl-BE',{dateStyle:'medium',timeStyle:'short'})}</span></div><div style="white-space:pre-wrap;line-height:1.7;margin-top:8px">${linkifyText(m.message||'')}</div></article>`).join('');
+  return `${section('JOUW COMMUNITY WALK',esc(event.title),'Alle praktische informatie en berichten voor deze wandeling op één plek.')}
+    <div class="card"><span class="tag">${date}</span><h3>${esc(event.title)}</h3>${event.description?`<p>${esc(event.description)}</p>`:''}
+      <h3 style="margin-top:18px">Afspraak</h3><p>${info?.meeting_time?esc(info.meeting_time):(event.start_time?'Start om '+esc(String(event.start_time).slice(0,5)):'Het afspraakuur wordt nog gedeeld.')}</p>
+      ${event.location?`<p><b>Locatie:</b> ${esc(event.location)}</p>`:''}
+      ${info?.maps_url?`<a class="btn light" href="${esc(info.maps_url)}" target="_blank" rel="noopener noreferrer">Open locatie in Google Maps ↗</a>`:''}
+      ${info?.route_distance?`<p><b>Afstand:</b> ${esc(info.route_distance)}</p>`:''}
+      ${info?.duration?`<p><b>Wandelduur:</b> ${esc(info.duration)}</p>`:''}
+      <h3 style="margin-top:20px">Wat breng je mee?</h3>${info?.packing_list?`<div class="notice" style="white-space:pre-wrap">${esc(info.packing_list)}</div>`:'<p class="muted">De paklijst wordt later aangevuld.</p>'}
+      ${info?.extra_info?`<h3 style="margin-top:20px">Bijkomende informatie</h3><div style="white-space:pre-wrap">${linkifyText(info.extra_info)}</div>`:''}
+      <h3 style="margin-top:24px">Berichten van de organisator</h3><p class="muted">Hier vind je ook berichten terug die eerder als melding werden verstuurd.</p>
+      ${messageHtml||'<p class="muted">Er zijn nog geen berichten verstuurd voor deze wandeling.</p>'}
+      <button class="btn light" onclick="setDiscoverMode('walks');page='discover';render()">← Terug naar community walks</button>
+    </div>`;
+}
+async function saveCommunityWalkInfo(eventId) {
+  if(me?.role!=='admin')return alert('Alleen beheerders kunnen praktische informatie aanpassen.');
+  const time=$('walk-time-'+eventId)?.value.trim()||null;
+  const rawUrl=$('walk-map-'+eventId)?.value.trim()||null;
+  let mapsUrl=null;
+  if(rawUrl){try{const u=new URL(rawUrl);if(!['http:','https:'].includes(u.protocol))throw new Error();mapsUrl=u.href;}catch(_){return alert('Vul een geldige Google Maps-link in, beginnend met https://');}}
+  const payload={
+    event_id:eventId,meeting_time:time,maps_url:mapsUrl,
+    route_distance:$('walk-distance-'+eventId)?.value.trim()||null,
+    duration:$('walk-duration-'+eventId)?.value.trim()||null,
+    packing_list:$('walk-pack-'+eventId)?.value.trim()||null,
+    extra_info:$('walk-extra-'+eventId)?.value.trim()||null,
+    updated_by:me.id,updated_at:new Date().toISOString()
+  };
+  const {error}=await sb.from('community_walk_info').upsert(payload,{onConflict:'event_id'});
+  if(error)return alert('Praktische informatie opslaan mislukt: '+error.message);
+  alert('Praktische informatie opgeslagen.');
+  await render();
 }
 
 async function saveMicroAdventureInfo(eventId) {
@@ -5056,14 +5137,15 @@ async function deleteCalendarEvent(id){
   if(error)return alert('Verwijderen mislukt: '+error.message);
   await render();
 }
-function calendarAdminEventRow(e,microInfo={},archived=false,signupInfo={}){
+function calendarAdminEventRow(e,microInfo={},archived=false,signupInfo={},walkInfo={}){
   const dateLine=`${calendarDate(e.start_date)}${e.end_date&&e.end_date!==e.start_date?' – '+calendarDate(e.end_date):''} · ${esc(calendarTypeLabel(e.event_type))}`;
   const statusLabel=e.status==='published'?'Gepubliceerd':e.status==='draft'?'Concept':'Geannuleerd';
   const microDetails=!archived&&e.event_type==='micro_avontuur'?`<div class="card" style="margin-top:10px;background:#f7f6f1"><b>Persoonlijke micro-avonturenomgeving</b><div class="field"><label>Afspraakuur en afspraakinfo</label><input id="micro-time-${e.id}" value="${esc(microInfo[e.id]?.meeting_time||'')}" placeholder="Bijv. 09:30 verzamelen aan de parking"></div><div class="field"><label>Google Maps-link</label><input id="micro-map-${e.id}" type="url" value="${esc(microInfo[e.id]?.maps_url||'')}" placeholder="https://maps.google.com/..."></div><div class="field"><label>Kleine paklijst</label><textarea id="micro-pack-${e.id}" rows="3" placeholder="Wandelschoenen&#10;Regenjas&#10;Drinkfles">${esc(microInfo[e.id]?.packing_list||'')}</textarea></div><button class="btn" onclick="saveMicroAdventureInfo('${e.id}')">Praktische info opslaan</button></div>`:'';
+  const walkDetails=!archived&&e.event_type==='community'?`<div class="card" style="margin-top:10px;background:#f7f6f1"><b>Persoonlijke community-walkomgeving</b><div class="field"><label>Afspraakuur en afspraakinfo</label><input id="walk-time-${e.id}" value="${esc(walkInfo[e.id]?.meeting_time||'')}" placeholder="Bijv. 09:30 verzamelen aan de parking"></div><div class="field"><label>Google Maps-link</label><input id="walk-map-${e.id}" type="url" value="${esc(walkInfo[e.id]?.maps_url||'')}" placeholder="https://maps.google.com/..."></div><div class="field"><label>Afstand</label><input id="walk-distance-${e.id}" value="${esc(walkInfo[e.id]?.route_distance||'')}" placeholder="Bijv. 12 km"></div><div class="field"><label>Wandelduur</label><input id="walk-duration-${e.id}" value="${esc(walkInfo[e.id]?.duration||'')}" placeholder="Bijv. ongeveer 3 uur"></div><div class="field"><label>Wat moeten deelnemers meebrengen?</label><textarea id="walk-pack-${e.id}" rows="3" placeholder="Wandelschoenen&#10;Drinkfles&#10;Regenjas">${esc(walkInfo[e.id]?.packing_list||'')}</textarea></div><div class="field"><label>Bijkomende praktische informatie</label><textarea id="walk-extra-${e.id}" rows="4" placeholder="Extra afspraken, route-informatie, aandachtspunten...">${esc(walkInfo[e.id]?.extra_info||'')}</textarea></div><button class="btn" onclick="saveCommunityWalkInfo('${e.id}')">Praktische info opslaan</button></div>`:'';
   const signupMembers=(signupInfo[e.id]?.members||[]).map(m=>`<div style="padding:6px 0;border-bottom:1px solid #e6e5dc">${profileIdentity(m.person,m.user_id)} <span class="muted">· ${new Date(m.created_at).toLocaleDateString('nl-BE')}</span></div>`).join('');
   const signupDetails=!archived&&e.signup_enabled?`<div class="card" style="margin-top:10px;background:#f4f6f0"><b>Ingeschreven leden (${(signupInfo[e.id]?.members||[]).length})</b><div style="margin:8px 0">${signupMembers||'<span class="muted">Nog niemand ingeschreven.</span>'}</div><div class="field"><label for="calendar-message-title-${e.id}">Titel van het bericht</label><input id="calendar-message-title-${e.id}" maxlength="120" placeholder="Bijv. Praktische info voor zaterdag"></div><div class="field"><label for="calendar-message-body-${e.id}">Bericht aan alle ingeschreven leden</label><textarea id="calendar-message-body-${e.id}" rows="4" maxlength="5000" placeholder="Schrijf hier je bericht..."></textarea></div><button class="btn" onclick="sendCalendarEventMessage('${e.id}')" ${(signupInfo[e.id]?.members||[]).length?'':'disabled'}>Bericht sturen naar deelnemers</button><p class="muted" style="margin:8px 0 0">Het bericht verschijnt bij Meldingen in BASECAMP bij alle huidige ingeschreven leden.</p></div>`:'';
   const actions=archived?`<span class="tag">Automatisch gearchiveerd</span><button class="btn light" onclick="deleteCalendarEvent('${e.id}')">Verwijderen</button>`:`<button class="btn light" onclick="editCalendarEvent('${e.id}')">Bewerken</button><button class="btn light" onclick="deleteCalendarEvent('${e.id}')">Verwijderen</button>`;
-  return `<div class="calendar-admin-row"><div style="flex:1;min-width:240px"><b>${esc(e.title)}</b><div class="muted">${dateLine} · ${archived?'Gearchiveerd':statusLabel}</div>${signupDetails}${microDetails}</div><div class="row" style="justify-content:flex-start;flex-wrap:wrap">${actions}</div></div>`;
+  return `<div class="calendar-admin-row"><div style="flex:1;min-width:240px"><b>${esc(e.title)}</b><div class="muted">${dateLine} · ${archived?'Gearchiveerd':statusLabel}</div>${signupDetails}${microDetails}${walkDetails}</div><div class="row" style="justify-content:flex-start;flex-wrap:wrap">${actions}</div></div>`;
 }
 async function adminCalendar(){
   if(me?.role!=='admin')return '<div class="notice">Alleen beheerders kunnen kalenderactiviteiten beheren. Je kunt de gepubliceerde kalender wel bekijken via Avonturenkalender.</div>';
@@ -5076,8 +5158,11 @@ async function adminCalendar(){
   const editing=activeEvents.find(x=>x.id===editingCalendarEventId);
   if(editingCalendarEventId&&!editing)editingCalendarEventId=null;
   const microIds=allEvents.filter(e=>e.event_type==='micro_avontuur'&&!isCalendarEventArchived(e,today)).map(e=>e.id);
+  const walkIds=allEvents.filter(e=>e.event_type==='community'&&!isCalendarEventArchived(e,today)).map(e=>e.id);
   let microInfo={};
   if(microIds.length){const {data:rows,error:infoError}=await sb.from('micro_adventure_info').select('*').in('event_id',microIds);if(infoError)throw infoError;microInfo=Object.fromEntries((rows||[]).map(r=>[r.event_id,r]));}
+  let walkInfo={};
+  if(walkIds.length){const {data:rows,error:infoError}=await sb.from('community_walk_info').select('*').in('event_id',walkIds);if(infoError)throw infoError;walkInfo=Object.fromEntries((rows||[]).map(r=>[r.event_id,r]));}
   const signupIds=activeEvents.filter(e=>e.signup_enabled).map(e=>e.id);
   let signupInfo={};
   if(signupIds.length){
@@ -5086,7 +5171,7 @@ async function adminCalendar(){
     const signupNames=await profilesFor((signupRows||[]).map(r=>r.user_id));
     (signupRows||[]).forEach(r=>{(signupInfo[r.event_id] ||= {members:[]}).members.push({...r,person:signupNames[r.user_id]});});
   }
-  return `<div class="card"><div class="eyebrow">KALENDERBEHEER</div><h3>Activiteiten toevoegen</h3><p class="muted">Gepubliceerde micro-avonturen verschijnen automatisch onder Ontdek reizen → Micro-avonturen. Kies bij soort activiteit voor Micro-avontuur. Hier kun je ook de persoonlijke praktische informatie beheren.</p><p class="muted">Afgelopen activiteiten worden automatisch naar het archief verplaatst zodra hun einddatum (of startdatum als er geen einddatum is) voorbij is. Ze blijven bewaard, maar kunnen niet meer worden bewerkt.</p></div>${calendarAdminForm(editing||{})}<h3 style="font:20px Georgia;margin-top:22px">Actieve activiteiten <span class="tag">${activeEvents.length}</span></h3><div class="calendar-admin-list">${activeEvents.length?activeEvents.map(e=>calendarAdminEventRow(e,microInfo,false,signupInfo)).join(''):'<p class="muted">Er staan geen actieve activiteiten gepland.</p>'}</div><h3 style="font:20px Georgia;margin-top:28px">Gearchiveerde activiteiten <span class="tag">${archivedEvents.length}</span></h3><p class="muted">Deze activiteiten zijn afgelopen. Ze blijven hier bewaard ter inzage.</p><div class="calendar-admin-list">${archivedEvents.length?archivedEvents.map(e=>calendarAdminEventRow(e,{},true)).join(''):'<p class="muted">Het archief is nog leeg.</p>'}</div>`;
+  return `<div class="card"><div class="eyebrow">KALENDERBEHEER</div><h3>Activiteiten toevoegen</h3><p class="muted">Gepubliceerde micro-avonturen verschijnen automatisch onder Ontdek reizen → Micro-avonturen. Kies bij soort activiteit voor Micro-avontuur. Hier kun je ook de persoonlijke praktische informatie beheren.</p><p class="muted">Afgelopen activiteiten worden automatisch naar het archief verplaatst zodra hun einddatum (of startdatum als er geen einddatum is) voorbij is. Ze blijven bewaard, maar kunnen niet meer worden bewerkt.</p></div>${calendarAdminForm(editing||{})}<h3 style="font:20px Georgia;margin-top:22px">Actieve activiteiten <span class="tag">${activeEvents.length}</span></h3><div class="calendar-admin-list">${activeEvents.length?activeEvents.map(e=>calendarAdminEventRow(e,microInfo,false,signupInfo,walkInfo)).join(''):'<p class="muted">Er staan geen actieve activiteiten gepland.</p>'}</div><h3 style="font:20px Georgia;margin-top:28px">Gearchiveerde activiteiten <span class="tag">${archivedEvents.length}</span></h3><p class="muted">Deze activiteiten zijn afgelopen. Ze blijven hier bewaard ter inzage.</p><div class="calendar-admin-list">${archivedEvents.length?archivedEvents.map(e=>calendarAdminEventRow(e,{},true)).join(''):'<p class="muted">Het archief is nog leeg.</p>'}</div>`;
 }
 
 function adminMenu(active) {
