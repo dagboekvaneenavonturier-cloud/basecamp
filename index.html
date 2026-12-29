@@ -14,6 +14,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -2435,7 +2436,7 @@ async function showCompassResults() {
   if (button) { button.disabled = true; button.textContent = 'Je kompas wordt berekend…'; }
   try {
     const [{data:trips,error:tripError},{data:profiles,error:profileError},{data:myInterestRows,error:myInterestError}] = await Promise.all([
-      sb.from('trips').select('id,title,destination,description,start_date,end_date,status,image_url,website_url,price').eq('status','published').not('start_date','is',null).gte('start_date',localDateISO()).order('start_date'),
+      sb.from('trips').select('id,title,destination,description,start_date,end_date,status,image_url,website_url,price').eq('status','published').eq('is_private',false).not('start_date','is',null).gte('start_date',localDateISO()).order('start_date'),
       sb.from('adventure_compass_profiles').select('*'),
       sb.from('trip_interests').select('trip_id').eq('user_id',me.id)
     ]);
@@ -2520,6 +2521,7 @@ async function discover() {
   const {data:trips,error} = await sb.from('trips')
    .select('id,title,destination,description,start_date,end_date,status,image_url,website_url,booking_status,price')
     .eq('status','published')
+    .eq('is_private',false)
     .or(`end_date.is.null,end_date.gte.${localDateISO()}`)
     .order('start_date');
   if (error) throw error;
@@ -3744,6 +3746,7 @@ async function tripArchive(includeHeading = true) {
     .select('id,title,destination,description,start_date,end_date,image_url')
     .lt('end_date',localDateISO())
     .in('status',['published','completed'])
+    .eq('is_private',false)
     .order('end_date',{ascending:false});
   if (error) throw error;
   const rows = trips || [];
@@ -5014,7 +5017,7 @@ function calendarFilterButtons() {
 }
 async function calendarData() {
   const [tripResult,eventResult] = await Promise.all([
-    sb.from('trips').select('id,title,destination,start_date,end_date,description,image_url,status,website_url').in('status',['published','completed']).not('start_date','is',null),
+    sb.from('trips').select('id,title,destination,start_date,end_date,description,image_url,status,website_url').in('status',['published','completed']).eq('is_private',false).not('start_date','is',null),
     sb.from('adventure_calendar_events').select('*').eq('status','published').order('start_date',{ascending:true})
   ]);
   if (tripResult.error) throw tripResult.error;
@@ -5765,7 +5768,7 @@ async function admin() {
   }
 
   if (adminSection === 'trips') {
-    const {data:trips,error} = await sb.from('trips').select('id,title,destination,description,image_url,status,patch_image_url,start_date,end_date,booking_status,website_url,price').order('start_date',{ascending:false});
+    const {data:trips,error} = await sb.from('trips').select('id,title,destination,description,image_url,status,patch_image_url,start_date,end_date,booking_status,website_url,price,is_private').order('start_date',{ascending:false});
     if (error) throw error;
     const {data:interests,error:interestError} = await sb.from('trip_interests').select('trip_id,user_id,created_at');
     if (interestError) throw interestError;
@@ -5805,7 +5808,7 @@ async function admin() {
               <button class="btn" onclick="saveExistingCompassProfile('${t.id}')">Parameters opslaan</button>
             </div></details>`
         : `<p class="muted" style="font-size:12px">Avonturenkompas-parameters kunnen door een beheerder worden ingesteld.</p>`;
-      return `<div style="border-top:1px solid var(--line);padding:14px 0"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${esc(t.title)}</b><div class="muted">${esc(t.destination||'')} · ${t.start_date||'Datum onbekend'}${t.end_date?' – '+t.end_date:''}</div>${formatTripPrice(t.price)?`<div style="font-weight:750;margin-top:4px">${formatTripPrice(t.price)}</div>`:'<div class="muted" style="margin-top:4px">Prijs nog niet ingevuld</div>'}</div><span class="tag">${t.status==='draft'?'Concept':past.includes(t)?'Afgelopen':'Gepland'}</span></div>
+      return `<div style="border-top:1px solid var(--line);padding:14px 0"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${esc(t.title)}</b><div class="muted">${esc(t.destination||'')} · ${t.start_date||'Datum onbekend'}${t.end_date?' – '+t.end_date:''}</div>${formatTripPrice(t.price)?`<div style="font-weight:750;margin-top:4px">${formatTripPrice(t.price)}</div>`:'<div class="muted" style="margin-top:4px">Prijs nog niet ingevuld</div>'}</div><span class="tag">${t.is_private?'Privéreis':t.status==='draft'?'Concept':past.includes(t)?'Afgelopen':'Gepland'}</span></div>
       <p><b>${people.length}</b> geïnteresseerden · <b>${confirmed.length}</b> bevestigde deelnemers</p>
       <div class="field" style="max-width:340px"><label>Reisstatus</label><select onchange="updateTripBookingStatus('${t.id}',this.value)"><option value="open" ${(t.booking_status||'open')==='open'?'selected':''}>Inschrijvingen open</option><option value="almost_full" ${t.booking_status==='almost_full'?'selected':''}>Bijna vol</option><option value="full" ${t.booking_status==='full'?'selected':''}>Volzet</option><option value="waitlist" ${t.booking_status==='waitlist'?'selected':''}>Wachtlijst</option><option value="closed" ${t.booking_status==='closed'?'selected':''}>Inschrijvingen gesloten</option></select></div>
       <div class="field" style="max-width:560px"><label for="trip-website-${t.id}">Website-link voor meer informatie en boekingen</label><input id="trip-website-${t.id}" type="url" inputmode="url" maxlength="1000" value="${esc(t.website_url||'')}" placeholder="https://dagboekvaneenavonturier.com/..."/><button class="btn light" style="margin-top:7px" onclick="saveTripWebsiteUrl('${t.id}')">Website-link opslaan</button></div>
@@ -5816,6 +5819,7 @@ async function admin() {
         <div class="field"><label for="edit-trip-end-${t.id}">Einddatum</label><input id="edit-trip-end-${t.id}" type="date" value="${esc(t.end_date||'')}"></div>
         <div class="field"><label for="edit-trip-price-${t.id}">Prijs per persoon (€) – optioneel</label><input id="edit-trip-price-${t.id}" type="number" min="0" step="0.01" inputmode="decimal" value="${t.price!==null&&t.price!==undefined?esc(String(t.price)):''}" placeholder="Bijv. 1495"></div>
         <div class="field"><label for="edit-trip-description-${t.id}">Omschrijving</label><textarea id="edit-trip-description-${t.id}" rows="5">${esc(t.description||'')}</textarea></div>
+        <div class="field"><label for="edit-trip-private-${t.id}">Toegang tot de reis</label><select id="edit-trip-private-${t.id}"><option value="false" ${!t.is_private?'selected':''}>Open reis – zichtbaar voor leden</option><option value="true" ${t.is_private?'selected':''}>Privéreis – enkel bevestigde deelnemers en beheerders</option></select><small class="muted">Privéreizen verschijnen niet bij Ontdek, het Avonturenkompas of de algemene kalender.</small></div>
         <div class="field"><label for="edit-trip-website-${t.id}">Website-link</label><input id="edit-trip-website-${t.id}" type="url" maxlength="1000" value="${esc(t.website_url||'')}" placeholder="https://..."></div>
         <div class="field"><label for="edit-trip-image-${t.id}">Nieuwe reisfoto (optioneel)</label>${t.image_url?`<img src="${esc(t.image_url)}" alt="Huidige reisfoto" style="width:150px;max-height:100px;object-fit:cover;border-radius:8px;display:block;margin:6px 0">`:''}<input id="edit-trip-image-${t.id}" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></div>
         <button class="btn" onclick="saveTripEdits('${t.id}')">Wijzigingen opslaan</button>
@@ -5857,6 +5861,7 @@ async function admin() {
         <div class="field"><label for="tripPrice">Prijs per persoon (€) – optioneel</label><input id="tripPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Bijv. 1495"></div>
         <textarea id="tx" placeholder="Omschrijving"></textarea>
         <div class="field" style="margin-top:8px"><label for="tripWebsiteUrl">Website-link voor meer informatie en boekingen (optioneel)</label><input id="tripWebsiteUrl" type="url" inputmode="url" maxlength="1000" placeholder="https://dagboekvaneenavonturier.com/..."/></div>
+        <div class="field"><label for="newTripPrivate">Toegang tot de reis</label><select id="newTripPrivate"><option value="false">Open reis – zichtbaar voor leden</option><option value="true">Privéreis – enkel bevestigde deelnemers en beheerders</option></select><small class="muted">Een privéreis is niet zichtbaar in de algemene reisoverzichten en laat geen nieuwe interesse toe.</small></div>
         <input id="tripImage" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="margin:8px 0">
         ${me.role==='admin' ? `<details style="margin-top:12px"><summary>Avonturenkompas-parameters voor deze reis instellen</summary><div style="margin-top:10px">${compassProfileForm('compass-new',{})}</div></details>` : ''}
         <button class="btn light" onclick="addTrip('draft')">Opslaan als concept</button>
@@ -6027,7 +6032,8 @@ async function addTrip(status = 'published') {
     price:$('tripPrice')?.value !== '' ? Number($('tripPrice').value) : null,
     image_url:imageUrl,
     website_url:websiteUrl,
-    status:status === 'draft' ? 'draft' : 'published'
+    status:status === 'draft' ? 'draft' : 'published',
+    is_private:$('newTripPrivate')?.value === 'true'
   }).select('id').single();
 
   if (error) {
@@ -6129,7 +6135,8 @@ async function saveTripEdits(tripId) {
     start_date: startDate,
     end_date: endDate,
     website_url: websiteUrl,
-    price
+    price,
+    is_private:$('edit-trip-private-' + tripId)?.value === 'true'
   };
   const imageInput = $('edit-trip-image-' + tripId);
   const imageFile = imageInput?.files?.[0];
