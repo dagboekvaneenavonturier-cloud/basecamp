@@ -2570,10 +2570,14 @@ async function discover() {
   const communityBenefitBanner = `<div class="card" style="margin:0 0 18px;background:linear-gradient(135deg,#f5f0e2,#fffdf7);border:1px solid #dfd3b5">
     <div class="eyebrow">EXCLUSIEF VOOR BASECAMP-LEDEN</div>
     <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
-      <div style="flex:1;min-width:190px"><h2 style="font:24px Georgia;color:#263d30;margin:6px 0">Jouw community. Jouw voordeel.</h2><p style="margin:5px 0;line-height:1.55">Als actief BASECAMP-lid krijg je bij geselecteerde reizen <b>€100 korting</b> op de totale reissom. Je vindt de reizen met voordeel aan de hand van het groene label bij de reis.</p></div>
+      <div style="flex:1;min-width:190px"><h2 style="font:24px Georgia;color:#263d30;margin:6px 0">Jouw community. Jouw voordeel.</h2><p style="margin:5px 0;line-height:1.55">Als actief BASECAMP-lid krijg je bij geselecteerde reizen <b>€100 korting</b> op de totale reissom. De eerste BASECAMP-leden die definitief boeken, genieten van dit voordeel. Hoeveel communityvoordelen er per reis beschikbaar zijn, verschilt.</p></div>
       <div style="font:700 32px Georgia;color:#526d50;white-space:nowrap">€100 korting</div>
     </div>
-    <p style="margin:8px 0 0;line-height:1.55;font-size:13px">De korting wordt verrekend bij de eindafrekening; het voorschot blijft ongewijzigd. De community krijgt bovendien als eerste toegang tot nieuwe reizen. Het voordeel geldt zolang de plaatsen en/of de vermelde deadline beschikbaar zijn. Toekenning gebeurt volgens de volgorde van definitieve boekingen na betaling van het voorschot. Niet overdraagbaar en niet combineerbaar met andere kortingen.</p>
+    <p style="margin:8px 0 0;line-height:1.55;font-size:13px">Je korting wordt verrekend met het resterende saldo. Je voorschot blijft ongewijzigd.
+
+Je moet BASECAMP-lid zijn op het moment van je definitieve boeking. Niet retroactief geldig. Op = op.
+
+Als BASECAMP-lid ontdek je bovendien nieuwe reizen als eerste, nog vóór ze op onze website verschijnen.</p>
     ${eligibleCommunityBenefits.length ? `<p style="margin:8px 0 0;color:#426b46;font-size:12px;font-weight:700">Momenteel ${eligibleCommunityBenefits.length} ${eligibleCommunityBenefits.length===1?'reis':'reizen'} met communityvoordeel beschikbaar.</p>` : ''}
   </div>`;
   return section('NIEUWE PLANNEN','Ontdek avonturen','Reizen en activiteiten van Dagboek van een Avonturier.') + discoverTabs('trips') + communityBenefitBanner + `<div class="grid">
