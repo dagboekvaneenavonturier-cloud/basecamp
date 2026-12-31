@@ -2516,7 +2516,7 @@ async function updateTripBookingStatus(tripId, status) {
   await render();
 }
 
-function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='walks'?'active':''}" onclick="setDiscoverMode('walks')">🥾 Community walks</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button><button type="button" class="${active==='inspiration'?'active':''}" onclick="setDiscoverMode('inspiration')">✦ Avonturenprikkel</button><button type="button" class="${active==='benefits'?'active':''}" onclick="setDiscoverMode('benefits')">★ Communityvoordeel</button></div>`; }
+function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='walks'?'active':''}" onclick="setDiscoverMode('walks')">🥾 Community walks</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button><button type="button" class="${active==='inspiration'?'active':''}" onclick="setDiscoverMode('inspiration')">✦ Avonturenprikkel</button></div>`; }
 
 async function discover() {
   const {data:trips,error} = await sb.from('trips')
@@ -2539,39 +2539,6 @@ async function discover() {
   }
 
   if (discoverMode === 'inspiration') return section('MAGAZINE','Avonturenprikkel','Een wekelijkse dosis inspiratie, praktische kennis en goesting om eropuit te trekken.') + discoverTabs('inspiration') + await adventurePrikkels();
-  if (discoverMode === 'benefits') {
-    const eligible = (trips || []).filter(t => t.community_benefit_enabled
-      && (!t.community_benefit_deadline || t.community_benefit_deadline >= localDateISO())
-      && (t.community_benefit_limit == null || Number(t.community_benefit_used || 0) < Number(t.community_benefit_limit)));
-    return section('EXTRA VOORDELEN','Communityvoordeel','Als BASECAMP-lid krijg je bij geselecteerde reizen een extra duwtje richting je volgende avontuur.')
-      + discoverTabs('benefits')
-      + `<div class="card" style="background:linear-gradient(135deg,#f5f0e2,#fffdf7);border-color:#dfd3b5">
-        <div class="eyebrow">EXCLUSIEF VOOR BASECAMP-LEDEN</div>
-        <h2 style="font:26px Georgia;color:#263d30;margin:8px 0">Jouw community. Jouw voordeel.</h2>
-        <div style="font:700 34px Georgia;color:#526d50;margin:8px 0">€100 korting</div>
-        <p style="line-height:1.65">Als actief BASECAMP-lid krijg je bij geselecteerde reizen korting op de totale reissom. Het voordeel wordt verrekend bij de eindafrekening; het voorschot blijft ongewijzigd.</p>
-        <p style="line-height:1.65">Onze community krijgt bovendien als eerste de kans om nieuwe avonturen te ontdekken en mee te helpen ze op gang te trekken.</p>
-        <b>Hoe gebruik je het voordeel?</b>
-        <ol style="padding-left:20px;line-height:1.65">
-          <li>Kies hieronder een reis met het BASECAMP-voordeel.</li>
-          <li>Boek via de gewone website en vermeld bij je inschrijving dat je BASECAMP-lid bent.</li>
-          <li>We controleren je actieve lidmaatschap en verwerken de korting op je eindafrekening.</li>
-        </ol>
-        <p class="muted" style="font-size:12px">Het aantal voordelen en de uiterste datum verschillen per reis. Het voordeel wordt toegekend aan de eerste leden van wie de boeking definitief bevestigd is na betaling van het voorschot. Niet overdraagbaar en niet combineerbaar met andere kortingsacties.</p>
-      </div>
-      <h3 style="font:21px Georgia;margin:20px 0 8px">Reizen met communityvoordeel</h3>
-      <div class="grid">${eligible.map(t => {
-        const remaining = t.community_benefit_limit == null ? null : Math.max(0,Number(t.community_benefit_limit)-Number(t.community_benefit_used||0));
-        return `<div class="card">
-          <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="tag">${esc(t.destination||'Avontuur')}</span><span class="tag" style="background:#e8efe3;color:#315b38">€${Number(t.community_benefit_amount||100)} voordeel</span></div>
-          <h3>${esc(t.title)}</h3>
-          <p class="muted">${t.start_date ? new Date(t.start_date+'T12:00:00').toLocaleDateString('nl-BE') : 'Datum nog niet bekend'}${t.end_date ? ' – '+new Date(t.end_date+'T12:00:00').toLocaleDateString('nl-BE') : ''}</p>
-          ${remaining == null ? '<p class="muted">Beschikbaar zolang het voordeel actief is.</p>' : `<p class="muted">Nog ${remaining} communityvoordeel${remaining===1?'':'en'} beschikbaar.</p>`}
-          ${t.community_benefit_deadline ? `<p class="muted">Geldig tot ${new Date(t.community_benefit_deadline+'T12:00:00').toLocaleDateString('nl-BE')}.</p>` : ''}
-          ${t.website_url ? `<a class="btn" href="${esc(t.website_url)}" target="_blank" rel="noopener noreferrer">Meer info en boeken ↗</a>` : ''}
-        </div>`;
-      }).join('') || '<div class="card"><p class="muted">Er zijn momenteel geen reizen met een beschikbaar communityvoordeel. Nieuwe voordelen verschijnen hier zodra ze geactiveerd worden.</p></div>'}</div>`;
-  }
   if (discoverMode === 'archive') return section('HERINNERINGEN','Ontdek reizen','Bekijk het actuele aanbod en blader door eerdere avonturen.') + discoverTabs('archive') + await tripArchive(false);
   if (discoverMode === 'results' && compassResultsHtml) return compassResultsHtml;
 
@@ -2597,7 +2564,19 @@ async function discover() {
   const activeInterests = (interests || []).filter(i => memberNames[i.user_id]?.status === 'approved');
   const myInterests = new Set(activeInterests.filter(i => i.user_id === me.id).map(i => i.trip_id));
 
-  return section('NIEUWE PLANNEN','Ontdek avonturen','Reizen en activiteiten van Dagboek van een Avonturier.') + discoverTabs('trips') + `<div class="grid">
+  const eligibleCommunityBenefits = (trips || []).filter(t => t.community_benefit_enabled
+    && (!t.community_benefit_deadline || t.community_benefit_deadline >= localDateISO())
+    && (t.community_benefit_limit == null || Number(t.community_benefit_used || 0) < Number(t.community_benefit_limit)));
+  const communityBenefitBanner = `<div class="card" style="margin:0 0 18px;background:linear-gradient(135deg,#f5f0e2,#fffdf7);border:1px solid #dfd3b5">
+    <div class="eyebrow">EXCLUSIEF VOOR BASECAMP-LEDEN</div>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <div style="flex:1;min-width:190px"><h2 style="font:24px Georgia;color:#263d30;margin:6px 0">Jouw community. Jouw voordeel.</h2><p style="margin:5px 0;line-height:1.55">Als actief BASECAMP-lid krijg je bij geselecteerde reizen <b>€100 korting</b> op de totale reissom. Je vindt de reizen met voordeel aan de hand van het groene label bij de reis.</p></div>
+      <div style="font:700 32px Georgia;color:#526d50;white-space:nowrap">€100 korting</div>
+    </div>
+    <p style="margin:8px 0 0;line-height:1.55;font-size:13px">De korting wordt verrekend bij de eindafrekening; het voorschot blijft ongewijzigd. De community krijgt bovendien als eerste toegang tot nieuwe reizen. Het voordeel geldt zolang de plaatsen en/of de vermelde deadline beschikbaar zijn. Toekenning gebeurt volgens de volgorde van definitieve boekingen na betaling van het voorschot. Niet overdraagbaar en niet combineerbaar met andere kortingen.</p>
+    ${eligibleCommunityBenefits.length ? `<p style="margin:8px 0 0;color:#426b46;font-size:12px;font-weight:700">Momenteel ${eligibleCommunityBenefits.length} ${eligibleCommunityBenefits.length===1?'reis':'reizen'} met communityvoordeel beschikbaar.</p>` : ''}
+  </div>`;
+  return section('NIEUWE PLANNEN','Ontdek avonturen','Reizen en activiteiten van Dagboek van een Avonturier.') + discoverTabs('trips') + communityBenefitBanner + `<div class="grid">
     ${(trips || []).map(t => {
       const interested = myInterests.has(t.id);
       return `<div class="card">
