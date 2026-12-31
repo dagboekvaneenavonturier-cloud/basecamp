@@ -2579,6 +2579,9 @@ async function discover() {
   return section('NIEUWE PLANNEN','Ontdek avonturen','Reizen en activiteiten van Dagboek van een Avonturier.') + discoverTabs('trips') + communityBenefitBanner + `<div class="grid">
     ${(trips || []).map(t => {
       const interested = myInterests.has(t.id);
+      const hasCommunityBenefit = Boolean(t.community_benefit_enabled
+        && (!t.community_benefit_deadline || t.community_benefit_deadline >= localDateISO())
+        && (t.community_benefit_limit == null || Number(t.community_benefit_used || 0) < Number(t.community_benefit_limit)));
       return `<div class="card">
         ${t.image_url ? `<img src="${esc(t.image_url)}" alt="${esc(t.title)}" loading="lazy" style="display:block;width:100%;height:190px;object-fit:cover;border-radius:10px;margin-bottom:12px">` : ''}
         <div class="row" style="gap:6px;flex-wrap:wrap"><span class="tag">${esc(t.destination || 'Avontuur')}</span>${tripBookingStatusTag(t.booking_status)}${t.community_benefit_enabled && (!t.community_benefit_deadline || t.community_benefit_deadline >= localDateISO()) && (t.community_benefit_limit == null || Number(t.community_benefit_used||0) < Number(t.community_benefit_limit)) ? `<span class="tag" style="background:#e8efe3;color:#315b38">★ €${Number(t.community_benefit_amount||100)} BASECAMP-voordeel</span>` : ''}</div><h3>${esc(t.title)}</h3>
