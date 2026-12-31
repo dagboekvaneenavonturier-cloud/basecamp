@@ -15,6 +15,7 @@
 
 
 
+
 <!doctype html>
 <html lang="nl">
 <head>
@@ -2515,11 +2516,11 @@ async function updateTripBookingStatus(tripId, status) {
   await render();
 }
 
-function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='walks'?'active':''}" onclick="setDiscoverMode('walks')">🥾 Community walks</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button><button type="button" class="${active==='inspiration'?'active':''}" onclick="setDiscoverMode('inspiration')">✦ Avonturenprikkel</button></div>`; }
+function discoverTabs(active) { return `<div class="tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px"><button type="button" class="${active==='trips'?'active':''}" onclick="setDiscoverMode('trips')">⌖ Reizen</button><button type="button" class="${active==='micro'?'active':''}" onclick="setDiscoverMode('micro')">♧ Micro-avonturen</button><button type="button" class="${active==='walks'?'active':''}" onclick="setDiscoverMode('walks')">🥾 Community walks</button><button type="button" class="${active==='compass'?'active':''}" onclick="setDiscoverMode('compass')">Avonturenkompas</button><button type="button" class="${active==='archive'?'active':''}" onclick="setDiscoverMode('archive')">▧ Reisarchief</button><button type="button" class="${active==='inspiration'?'active':''}" onclick="setDiscoverMode('inspiration')">✦ Avonturenprikkel</button><button type="button" class="${active==='benefits'?'active':''}" onclick="setDiscoverMode('benefits')">★ Communityvoordeel</button></div>`; }
 
 async function discover() {
   const {data:trips,error} = await sb.from('trips')
-   .select('id,title,destination,description,start_date,end_date,status,image_url,website_url,booking_status,price')
+   .select('id,title,destination,description,start_date,end_date,status,image_url,website_url,booking_status,price,community_benefit_enabled,community_benefit_amount,community_benefit_limit,community_benefit_deadline,community_benefit_used')
     .eq('status','published')
     .eq('is_private',false)
     .or(`end_date.is.null,end_date.gte.${localDateISO()}`)
@@ -2538,6 +2539,39 @@ async function discover() {
   }
 
   if (discoverMode === 'inspiration') return section('MAGAZINE','Avonturenprikkel','Een wekelijkse dosis inspiratie, praktische kennis en goesting om eropuit te trekken.') + discoverTabs('inspiration') + await adventurePrikkels();
+  if (discoverMode === 'benefits') {
+    const eligible = (trips || []).filter(t => t.community_benefit_enabled
+      && (!t.community_benefit_deadline || t.community_benefit_deadline >= localDateISO())
+      && (t.community_benefit_limit == null || Number(t.community_benefit_used || 0) < Number(t.community_benefit_limit)));
+    return section('EXTRA VOORDELEN','Communityvoordeel','Als BASECAMP-lid krijg je bij geselecteerde reizen een extra duwtje richting je volgende avontuur.')
+      + discoverTabs('benefits')
+      + `<div class="card" style="background:linear-gradient(135deg,#f5f0e2,#fffdf7);border-color:#dfd3b5">
+        <div class="eyebrow">EXCLUSIEF VOOR BASECAMP-LEDEN</div>
+        <h2 style="font:26px Georgia;color:#263d30;margin:8px 0">Jouw community. Jouw voordeel.</h2>
+        <div style="font:700 34px Georgia;color:#526d50;margin:8px 0">€100 korting</div>
+        <p style="line-height:1.65">Als actief BASECAMP-lid krijg je bij geselecteerde reizen korting op de totale reissom. Het voordeel wordt verrekend bij de eindafrekening; het voorschot blijft ongewijzigd.</p>
+        <p style="line-height:1.65">Onze community krijgt bovendien als eerste de kans om nieuwe avonturen te ontdekken en mee te helpen ze op gang te trekken.</p>
+        <b>Hoe gebruik je het voordeel?</b>
+        <ol style="padding-left:20px;line-height:1.65">
+          <li>Kies hieronder een reis met het BASECAMP-voordeel.</li>
+          <li>Boek via de gewone website en vermeld bij je inschrijving dat je BASECAMP-lid bent.</li>
+          <li>We controleren je actieve lidmaatschap en verwerken de korting op je eindafrekening.</li>
+        </ol>
+        <p class="muted" style="font-size:12px">Het aantal voordelen en de uiterste datum verschillen per reis. Het voordeel wordt toegekend aan de eerste leden van wie de boeking definitief bevestigd is na betaling van het voorschot. Niet overdraagbaar en niet combineerbaar met andere kortingsacties.</p>
+      </div>
+      <h3 style="font:21px Georgia;margin:20px 0 8px">Reizen met communityvoordeel</h3>
+      <div class="grid">${eligible.map(t => {
+        const remaining = t.community_benefit_limit == null ? null : Math.max(0,Number(t.community_benefit_limit)-Number(t.community_benefit_used||0));
+        return `<div class="card">
+          <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="tag">${esc(t.destination||'Avontuur')}</span><span class="tag" style="background:#e8efe3;color:#315b38">€${Number(t.community_benefit_amount||100)} voordeel</span></div>
+          <h3>${esc(t.title)}</h3>
+          <p class="muted">${t.start_date ? new Date(t.start_date+'T12:00:00').toLocaleDateString('nl-BE') : 'Datum nog niet bekend'}${t.end_date ? ' – '+new Date(t.end_date+'T12:00:00').toLocaleDateString('nl-BE') : ''}</p>
+          ${remaining == null ? '<p class="muted">Beschikbaar zolang het voordeel actief is.</p>' : `<p class="muted">Nog ${remaining} communityvoordeel${remaining===1?'':'en'} beschikbaar.</p>`}
+          ${t.community_benefit_deadline ? `<p class="muted">Geldig tot ${new Date(t.community_benefit_deadline+'T12:00:00').toLocaleDateString('nl-BE')}.</p>` : ''}
+          ${t.website_url ? `<a class="btn" href="${esc(t.website_url)}" target="_blank" rel="noopener noreferrer">Meer info en boeken ↗</a>` : ''}
+        </div>`;
+      }).join('') || '<div class="card"><p class="muted">Er zijn momenteel geen reizen met een beschikbaar communityvoordeel. Nieuwe voordelen verschijnen hier zodra ze geactiveerd worden.</p></div>'}</div>`;
+  }
   if (discoverMode === 'archive') return section('HERINNERINGEN','Ontdek reizen','Bekijk het actuele aanbod en blader door eerdere avonturen.') + discoverTabs('archive') + await tripArchive(false);
   if (discoverMode === 'results' && compassResultsHtml) return compassResultsHtml;
 
@@ -2568,7 +2602,8 @@ async function discover() {
       const interested = myInterests.has(t.id);
       return `<div class="card">
         ${t.image_url ? `<img src="${esc(t.image_url)}" alt="${esc(t.title)}" loading="lazy" style="display:block;width:100%;height:190px;object-fit:cover;border-radius:10px;margin-bottom:12px">` : ''}
-        <div class="row" style="gap:6px;flex-wrap:wrap"><span class="tag">${esc(t.destination || 'Avontuur')}</span>${tripBookingStatusTag(t.booking_status)}</div><h3>${esc(t.title)}</h3>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><span class="tag">${esc(t.destination || 'Avontuur')}</span>${tripBookingStatusTag(t.booking_status)}${t.community_benefit_enabled && (!t.community_benefit_deadline || t.community_benefit_deadline >= localDateISO()) && (t.community_benefit_limit == null || Number(t.community_benefit_used||0) < Number(t.community_benefit_limit)) ? `<span class="tag" style="background:#e8efe3;color:#315b38">★ €${Number(t.community_benefit_amount||100)} BASECAMP-voordeel</span>` : ''}</div><h3>${esc(t.title)}</h3>
+        ${t.community_benefit_enabled && (!t.community_benefit_deadline || t.community_benefit_deadline >= localDateISO()) && (t.community_benefit_limit == null || Number(t.community_benefit_used||0) < Number(t.community_benefit_limit)) ? `<p style="margin:5px 0;color:#426b46;font-size:12px;font-weight:700">${t.community_benefit_limit == null ? 'Communityvoordeel beschikbaar voor BASECAMP-leden' : `Nog ${Math.max(0,Number(t.community_benefit_limit)-Number(t.community_benefit_used||0))} communityvoordeel${Number(t.community_benefit_limit)-Number(t.community_benefit_used||0)===1?'':'en'} beschikbaar`}</p>` : ''}
         <b>${t.start_date ? new Date(t.start_date + 'T12:00:00').toLocaleDateString('nl-BE') : ''}${t.end_date ? ' – ' + new Date(t.end_date + 'T12:00:00').toLocaleDateString('nl-BE') : ''}</b>
         <p class="muted">${esc(t.description || '')}</p>
         ${preparationProfiles[t.id]?.preparation_level && preparationProfiles[t.id].preparation_level !== 'geen' ? `<div class="notice" style="margin:10px 0"><b>Voorbereiding voorzien</b><br>${({dag:'1 voorbereidingsdag',weekend:'Een voorbereidingsweekend',traject:'Een volledig voorbereidingstraject'})[preparationProfiles[t.id].preparation_level] || ''}</div>` : ''}
@@ -5768,7 +5803,7 @@ async function admin() {
   }
 
   if (adminSection === 'trips') {
-    const {data:trips,error} = await sb.from('trips').select('id,title,destination,description,image_url,status,patch_image_url,start_date,end_date,booking_status,website_url,price,is_private').order('start_date',{ascending:false});
+    const {data:trips,error} = await sb.from('trips').select('id,title,destination,description,image_url,status,patch_image_url,start_date,end_date,booking_status,website_url,price,is_private,community_benefit_enabled,community_benefit_amount,community_benefit_limit,community_benefit_deadline,community_benefit_used').order('start_date',{ascending:false});
     if (error) throw error;
     const {data:interests,error:interestError} = await sb.from('trip_interests').select('trip_id,user_id,created_at');
     if (interestError) throw interestError;
@@ -5821,6 +5856,15 @@ async function admin() {
         <div class="field"><label for="edit-trip-description-${t.id}">Omschrijving</label><textarea id="edit-trip-description-${t.id}" rows="5">${esc(t.description||'')}</textarea></div>
         <div class="field"><label for="edit-trip-private-${t.id}">Toegang tot de reis</label><select id="edit-trip-private-${t.id}"><option value="false" ${!t.is_private?'selected':''}>Open reis – zichtbaar voor leden</option><option value="true" ${t.is_private?'selected':''}>Privéreis – enkel bevestigde deelnemers en beheerders</option></select><small class="muted">Privéreizen verschijnen niet bij Ontdek, het Avonturenkompas of de algemene kalender.</small></div>
         <div class="field"><label for="edit-trip-website-${t.id}">Website-link</label><input id="edit-trip-website-${t.id}" type="url" maxlength="1000" value="${esc(t.website_url||'')}" placeholder="https://..."></div>
+        <div style="margin:14px 0;padding:13px;background:#edf1e8;border:1px solid #dce5d6;border-radius:10px">
+          <b>BASECAMP Communityvoordeel</b>
+          <p class="muted" style="margin:5px 0 10px">Activeer hier de korting voor deze reis. De korting wordt op de totale reissom verrekend, niet op het voorschot.</p>
+          <div class="field"><label for="edit-trip-benefit-enabled-${t.id}">Communityvoordeel</label><select id="edit-trip-benefit-enabled-${t.id}"><option value="false" ${!t.community_benefit_enabled?'selected':''}>Niet actief</option><option value="true" ${t.community_benefit_enabled?'selected':''}>Actief</option></select></div>
+          <div class="field"><label for="edit-trip-benefit-amount-${t.id}">Kortingsbedrag (€)</label><input id="edit-trip-benefit-amount-${t.id}" type="number" min="0" step="1" value="${Number(t.community_benefit_amount ?? 100)}"></div>
+          <div class="field"><label for="edit-trip-benefit-limit-${t.id}">Maximum aantal communityvoordelen</label><input id="edit-trip-benefit-limit-${t.id}" type="number" min="1" step="1" value="${t.community_benefit_limit ?? ''}" placeholder="Leeg = geen maximum"></div>
+          <div class="field"><label for="edit-trip-benefit-deadline-${t.id}">Uiterste geldigheidsdatum</label><input id="edit-trip-benefit-deadline-${t.id}" type="date" value="${esc(t.community_benefit_deadline||'')}"></div>
+          <div class="field"><label for="edit-trip-benefit-used-${t.id}">Aantal definitief gebruikte voordelen</label><input id="edit-trip-benefit-used-${t.id}" type="number" min="0" step="1" value="${Number(t.community_benefit_used||0)}"><small class="muted">Verhoog dit aantal zodra een lid definitief geboekt heeft en het voorschot betaald is. Je kunt het aantal hier ook corrigeren.</small></div>
+        </div>
         <div class="field"><label for="edit-trip-image-${t.id}">Nieuwe reisfoto (optioneel)</label>${t.image_url?`<img src="${esc(t.image_url)}" alt="Huidige reisfoto" style="width:150px;max-height:100px;object-fit:cover;border-radius:8px;display:block;margin:6px 0">`:''}<input id="edit-trip-image-${t.id}" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></div>
         <button class="btn" onclick="saveTripEdits('${t.id}')">Wijzigingen opslaan</button>
       </div></details>
@@ -5862,6 +5906,13 @@ async function admin() {
         <textarea id="tx" placeholder="Omschrijving"></textarea>
         <div class="field" style="margin-top:8px"><label for="tripWebsiteUrl">Website-link voor meer informatie en boekingen (optioneel)</label><input id="tripWebsiteUrl" type="url" inputmode="url" maxlength="1000" placeholder="https://dagboekvaneenavonturier.com/..."/></div>
         <div class="field"><label for="newTripPrivate">Toegang tot de reis</label><select id="newTripPrivate"><option value="false">Open reis – zichtbaar voor leden</option><option value="true">Privéreis – enkel bevestigde deelnemers en beheerders</option></select><small class="muted">Een privéreis is niet zichtbaar in de algemene reisoverzichten en laat geen nieuwe interesse toe.</small></div>
+        <details style="margin:12px 0;padding:12px;background:#edf1e8;border:1px solid #dce5d6;border-radius:10px"><summary><b>BASECAMP Communityvoordeel instellen</b></summary>
+          <p class="muted">Optioneel. Standaard staat het voordeel uit. Je kunt het later ook bij de reisgegevens aanpassen.</p>
+          <div class="field"><label for="new-trip-benefit-enabled">Communityvoordeel</label><select id="new-trip-benefit-enabled"><option value="false">Niet actief</option><option value="true">Actief</option></select></div>
+          <div class="field"><label for="new-trip-benefit-amount">Kortingsbedrag (€)</label><input id="new-trip-benefit-amount" type="number" min="0" step="1" value="100"></div>
+          <div class="field"><label for="new-trip-benefit-limit">Maximum aantal communityvoordelen</label><input id="new-trip-benefit-limit" type="number" min="1" step="1" placeholder="Bijv. 5"></div>
+          <div class="field"><label for="new-trip-benefit-deadline">Uiterste geldigheidsdatum</label><input id="new-trip-benefit-deadline" type="date"></div>
+        </details>
         <input id="tripImage" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="margin:8px 0">
         ${me.role==='admin' ? `<details style="margin-top:12px"><summary>Avonturenkompas-parameters voor deze reis instellen</summary><div style="margin-top:10px">${compassProfileForm('compass-new',{})}</div></details>` : ''}
         <button class="btn light" onclick="addTrip('draft')">Opslaan als concept</button>
@@ -6033,7 +6084,12 @@ async function addTrip(status = 'published') {
     image_url:imageUrl,
     website_url:websiteUrl,
     status:status === 'draft' ? 'draft' : 'published',
-    is_private:$('newTripPrivate')?.value === 'true'
+    is_private:$('newTripPrivate')?.value === 'true',
+    community_benefit_enabled:$('new-trip-benefit-enabled')?.value === 'true',
+    community_benefit_amount:Number($('new-trip-benefit-amount')?.value || 100),
+    community_benefit_limit:$('new-trip-benefit-limit')?.value ? Number($('new-trip-benefit-limit').value) : null,
+    community_benefit_deadline:$('new-trip-benefit-deadline')?.value || null,
+    community_benefit_used:0
   }).select('id').single();
 
   if (error) {
@@ -6136,8 +6192,17 @@ async function saveTripEdits(tripId) {
     end_date: endDate,
     website_url: websiteUrl,
     price,
-    is_private:$('edit-trip-private-' + tripId)?.value === 'true'
+    is_private:$('edit-trip-private-' + tripId)?.value === 'true',
+    community_benefit_enabled:$('edit-trip-benefit-enabled-' + tripId)?.value === 'true',
+    community_benefit_amount:Number($('edit-trip-benefit-amount-' + tripId)?.value || 100),
+    community_benefit_limit:$('edit-trip-benefit-limit-' + tripId)?.value ? Number($('edit-trip-benefit-limit-' + tripId).value) : null,
+    community_benefit_deadline:$('edit-trip-benefit-deadline-' + tripId)?.value || null,
+    community_benefit_used:Number($('edit-trip-benefit-used-' + tripId)?.value || 0)
   };
+  if (!Number.isInteger(payload.community_benefit_amount) || payload.community_benefit_amount < 0) return alert('Vul een geldig kortingsbedrag in.');
+  if (payload.community_benefit_limit !== null && (!Number.isInteger(payload.community_benefit_limit) || payload.community_benefit_limit < 1)) return alert('Het maximumaantal voordelen moet minstens 1 zijn.');
+  if (!Number.isInteger(payload.community_benefit_used) || payload.community_benefit_used < 0) return alert('Het aantal gebruikte voordelen kan niet negatief zijn.');
+  if (payload.community_benefit_limit !== null && payload.community_benefit_used > payload.community_benefit_limit) return alert('Het aantal gebruikte voordelen kan niet hoger zijn dan het ingestelde maximum.');
   const imageInput = $('edit-trip-image-' + tripId);
   const imageFile = imageInput?.files?.[0];
   if (imageFile) {
